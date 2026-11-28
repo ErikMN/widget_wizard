@@ -706,3 +706,27 @@ test('rejects unsupported structure before returning a fixed-cadence sample', ()
   assert.equal(timeline.finish(), undefined);
   assert.throws(() => timeline.push(idr(config, 0), 0), /closed/);
 });
+
+test('rejects inconsistent fixed cadence quantization across pictures', () => {
+  const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(idr(config, 0), 0);
+  /* The error range is already 1.25 ticks after these two timestamps. */
+  timeline.push(unit(config, 7508), 7508);
+  assert.throws(() => timeline.push(unit(config, 3753), 3753), /fixed cadence/);
+  assert.equal(timeline.finish(), undefined);
+  assert.throws(() => timeline.push(idr(config, 0), 0), /closed/);
+});
+
+test('accepts a single fractional clock phase in reordered fixed cadence', () => {
+  const config = configuration(2, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
+  for (const phase of [0, 0.125, 0.5, 0.875]) {
+    const timeline = createH264SampleTimeline(config);
+    for (const [decodeIndex, index] of [0, 3, 1, 2, 6, 4, 5].entries()) {
+      const pts = Math.floor(phase + index * 3753.75);
+      const picture = decodeIndex === 0 ? idr(config, pts) : unit(config, pts);
+      assert.equal(timeline.push(picture, pts).presentationTimestamp, pts);
+    }
+    assert.equal(timeline.finish(), undefined);
+  }
+});
