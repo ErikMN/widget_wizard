@@ -120,6 +120,20 @@ and additional stream measurements are not yet implemented.
 See [VAPIX media streaming over HTTP](https://developer.axis.com/vapix/network-video/media-stream-over-http/)
 and [SourceBuffer](https://developer.mozilla.org/en-US/docs/Web/API/SourceBuffer).
 
+## AAC configuration
+
+`rtsp/aac/aacFormat.ts` validates the AAC-hbr RTP format used by Axis.
+It reads AudioSpecificConfig (ISO/IEC 14496-3) and verifies the SDP
+sample rate, channels and any declared constant duration. Main and LC
+mono or stereo audio are supported, with 960 or 1024 samples per frame.
+The original decoder configuration bytes are retained for MP4.
+Interleaving, SBR, program configuration elements and alternative
+AU header layouts are not supported. This is the non-interleaved
+Axis subset of AAC-hbr, not full RFC 3640 mode conformance.
+See [RFC 3640](https://www.rfc-editor.org/rfc/rfc3640.html#section-3.3.6),
+[Axis SDP examples](https://developer.axis.com/vapix/network-video/video-streaming/),
+and the upstream [AAC settings](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/helpers/aacSettings.ts).
+
 ## Native MP4 generation
 
 `mp4/mp4Boxes.ts` writes bounded big-endian ISO BMFF boxes.
