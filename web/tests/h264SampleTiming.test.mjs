@@ -143,7 +143,6 @@ test('rejects unsupported timing rather than guessing a frame rate', () => {
     configuration(1), configuration(1, { ...fixed, fixedFrameRate: false }),
     configuration(0, undefined, { vui: { maxNumReorderFrames: undefined } }),
     configuration(0, undefined, { frameMbsOnly: false }),
-    configuration(0, undefined, { vui: { picStructPresent: true } }),
     configuration(1, { numUnitsInTick: 1, timeScale: 0xffffffff, fixedFrameRate: true })
   ]) {
     assert.throws(() => createH264SampleTimeline(config), /H.264/);
@@ -632,4 +631,78 @@ test('rejects HRD presentation order inconsistent with POC type 2', () => {
   assert.deepEqual(times(reordered.push(hrdPicture(config, 3600, 4, 2), 3600)), [
     7200, -3600, 3600, 10800
   ]);
+});
+
+/* A picture timing SEI with no HRD delays and a one-byte payload. */
+const structureNal = (payload) => Uint8Array.of(6, 1, 1, payload, 0x80);
+
+test('uses variable RTP intervals with signalled progressive picture structure', () => {
+  for (const options of [
+    { vui: { picStructPresent: true } },
+    { picOrderCntType: 2, vui: { picStructPresent: true, maxNumReorderFrames: undefined } }
+  ]) {
+    const config = configuration(0, undefined, options);
+    const timeline = createH264SampleTimeline(config);
+    const nalUnits = [structureNal(0x04)]; /* Frame, no clock timestamp, alignment. */
+    const first = { ...idr(config, 0), nalUnits };
+    assert.equal(timeline.push(first, 0), undefined);
+    const sample = timeline.push(unit(config, 3000, { nalUnits }), 3000);
+    assert.equal(sample.unit, first);
+    assert.deepEqual(times(sample), [0, 0, 3000, 0]);
+    assert.deepEqual(times(timeline.push(unit(config, 12000, { nalUnits }), 12000)), [
+      3000, 3000, 9000, 0
+    ]);
+    assert.deepEqual(times(timeline.finish(4500)), [12000, 12000, 4500, 0]);
+  }
+});
+
+test('uses fixed cadence for reordered pictures with signalled progressive structure', () => {
+  const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true }, {
+    vui: { picStructPresent: true }
+  });
+  const timeline = createH264SampleTimeline(config);
+  const nalUnits = [structureNal(0x04)];
+  const samples = [0, 7508, 3754].map((pts, index) => {
+    const picture = index === 0 ? { ...idr(config, pts), nalUnits } : unit(config, pts, { nalUnits });
+    return times(timeline.push(picture, pts));
+  });
+  assert.deepEqual(samples, [
+    [0, -3754, 3754, 3754],
+    [7508, 0, 3753, 7508],
+    [3754, 3753, 3754, 1]
+  ]);
+  assert.equal(timeline.finish(), undefined);
+});
+
+test('requires a supported picture structure in every signalled access unit', () => {
+  const config = configuration(0, undefined, { vui: { picStructPresent: true } });
+  /* Valid syntax for structures 1 through 8, with all clock flags zero. */
+  const unsupported = [0x14, 0x24, 0x32, 0x42, 0x51, 0x61, 0x72, 0x81];
+  const cases = [
+    [[], /Missing H.264 picture structure/],
+    [[Uint8Array.of(6, 5, 1, 0x11, 0x80)], /Missing H.264 picture structure/],
+    ...unsupported.map((payload) => [[structureNal(payload)], /Unsupported H.264 picture structure/]),
+    [[structureNal(0x94)], /Invalid H.264 SEI picture structure/],
+    [[structureNal(0x00)], /SEI payload ending/],
+    [[Uint8Array.of(6, 1, 2, 0x04, 0x80)], /Truncated H.264 SEI payload/],
+    [[structureNal(0x04), structureNal(0x04)], /Duplicate H.264 picture timing/]
+  ];
+  for (const [nalUnits, error] of cases) {
+    const timeline = createH264SampleTimeline(config);
+    timeline.push({ ...idr(config, 0), nalUnits: [structureNal(0x04)] }, 0);
+    assert.throws(() => timeline.push(unit(config, 3600, { nalUnits }), 3600), error);
+    assert.equal(timeline.finish(3600), undefined);
+    assert.throws(() => timeline.push(unit(config, 7200), 7200), /closed/);
+  }
+});
+
+test('rejects unsupported structure before returning a fixed-cadence sample', () => {
+  const config = configuration(1, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true }, {
+    vui: { picStructPresent: true }
+  });
+  const timeline = createH264SampleTimeline(config);
+  assert.throws(() => timeline.push({ ...idr(config, 0), nalUnits: [structureNal(0x72)] }, 0),
+    /Unsupported H.264 picture structure/);
+  assert.equal(timeline.finish(), undefined);
+  assert.throws(() => timeline.push(idr(config, 0), 0), /closed/);
 });
