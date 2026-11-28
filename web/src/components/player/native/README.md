@@ -383,6 +383,21 @@ not establish the RTP timeline. Field and repeated picture structures
 remain unsupported. The final HRD sample requires a supplied decode
 duration; the next actual CPB removal time cannot be inferred.
 
+`h264TrackTiming.ts` owns the presentation clock and successive sample
+timelines for one RTP source. A loss or configuration change aborts the
+previous run and starts another at an IDR. The first returned sample
+marks the new run, including recovery from a timing error unknown to
+the assembler. The track retains the end of emitted samples only.
+If the new run's decode lead would overlap the previous decode
+interval, shift all its decode times by the minimum required amount.
+Recalculate composition offsets, retaining PTS and durations.
+Reject presentation overlap with a preceding run rather than shifting
+the sender clock. Positive gaps are retained. A seek, reconnect or
+source change requires a new track timeline; the caller must establish
+the relation between independent clocks before muxing or synchronizing
+audio. A clean completion drains the assembler before finishing this
+timeline; an interruption aborts it instead.
+
 Streams without a known reordering bound or usable HRD timing remain
 unsupported. MP4 generation and browser integration are outstanding. Optional PPS
 extensions and the remaining slice syntax are not interpreted.
