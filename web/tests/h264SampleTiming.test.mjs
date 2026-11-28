@@ -57,9 +57,22 @@ const times = (sample) => [
   sample.presentationTimestamp, sample.decodeTimestamp, sample.duration, sample.compositionOffset
 ];
 
+/* Existing timing strategies release at most one sample per call. */
+const createSingleSampleTimeline = (config) => {
+  const timeline = createH264SampleTimeline(config);
+  const single = (samples) => {
+    assert.ok(samples.length <= 1);
+    return samples[0];
+  };
+  return {
+    push: (picture, pts) => single(timeline.push(picture, pts)),
+    finish: (duration) => single(timeline.finish(duration))
+  };
+};
+
 test('times non-reordered variable-rate pictures from the following timestamp', () => {
   const config = configuration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const clock = createH264PresentationClock();
   const input = [idr(config, 0xfffffff0), unit(config, 2984), unit(config, 11984)];
   const results = input.map((picture) => timeline.push(picture, clock(picture)));
@@ -74,14 +87,14 @@ test('times non-reordered variable-rate pictures from the following timestamp', 
 
 test('does not invent a duration for the final variable-rate picture', () => {
   const config = configuration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.equal(timeline.push(idr(config, 10), 0), undefined);
   assert.equal(timeline.finish(), undefined);
 });
 
 test('constructs a decode schedule for reordered fixed-rate pictures', () => {
   const config = configuration(2, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const clock = createH264PresentationClock();
   const offsets = [0, 10800, 3600, 7200, 18000, 14400];
   const result = offsets.map((offset, index) => {
@@ -102,7 +115,7 @@ test('constructs a decode schedule for reordered fixed-rate pictures', () => {
 
 test('rounds fractional cadence boundaries without accumulating duration error', () => {
   const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const anchor = 100000;
   const count = 24000;
   let previous;
@@ -126,7 +139,7 @@ test('rounds fractional cadence boundaries without accumulating duration error',
 test('accepts RTP quantization on either side of a fractional cadence boundary', () => {
   const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
   for (const quantize of [Math.floor, Math.ceil]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     const anchor = 123;
     for (let i = 0; i < 8; i++) {
       const pts = anchor + quantize(i * 3753.75);
@@ -138,26 +151,24 @@ test('accepts RTP quantization on either side of a fractional cadence boundary',
 });
 
 test('rejects unsupported timing rather than guessing a frame rate', () => {
-  const fixed = { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true };
   for (const config of [
-    configuration(1), configuration(1, { ...fixed, fixedFrameRate: false }),
-    configuration(0, undefined, { vui: { maxNumReorderFrames: undefined } }),
+    configuration(0, undefined, { levelIdc: 99, vui: { maxNumReorderFrames: undefined } }),
     configuration(0, undefined, { frameMbsOnly: false }),
     configuration(1, { numUnitsInTick: 1, timeScale: 0xffffffff, fixedFrameRate: true })
   ]) {
-    assert.throws(() => createH264SampleTimeline(config), /H.264/);
+    assert.throws(() => createSingleSampleTimeline(config), /H.264/);
   }
 });
 
 test('rejects non-increasing decode times and invalid explicit final durations', () => {
   const config = configuration();
   for (const pts of [0, -1, 0x100000000, NaN, 1.5]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.throws(() => timeline.push(unit(config, 1), pts), /H.264/);
   }
   for (const duration of [0, -1, 1.5, 0x100000000]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.throws(() => timeline.finish(duration), /sample timing/);
   }
@@ -170,7 +181,7 @@ test('rejects inconsistent fixed cadence, duplicates and excessive reordering', 
     [[0, 3600, 3600], /Duplicate/],
     [[0, 10800, 14400], /reorder bound/]
   ]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.throws(() => {
       for (const pts of offsets.slice(1)) {
@@ -178,7 +189,7 @@ test('rejects inconsistent fixed cadence, duplicates and excessive reordering', 
       }
     }, error);
   }
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(idr(config, 0), 0);
   timeline.push(unit(config, 7200), 7200);
   assert.throws(() => timeline.finish(), /Incomplete/);
@@ -186,7 +197,7 @@ test('rejects inconsistent fixed cadence, duplicates and excessive reordering', 
 
 test('requires a new timeline after loss or a source or configuration change', () => {
   const config = configuration();
-  const initial = createH264SampleTimeline(config);
+  const initial = createSingleSampleTimeline(config);
   assert.throws(() => initial.push(unit(config, 0), 0), /IDR/);
   assert.throws(() => initial.push(idr(config, 0), 0), /closed/);
   for (const picture of [
@@ -194,20 +205,20 @@ test('requires a new timeline after loss or a source or configuration change', (
     unit(config, 90000, { ssrc: 2 }),
     unit(configuration(), 90000)
   ]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.throws(() => timeline.push(picture, 90000), /new run/);
     assert.equal(timeline.finish(3600), undefined);
     assert.throws(() => timeline.push(unit(config, 93600), 93600), /closed/);
   }
-  const recovered = createH264SampleTimeline(config);
+  const recovered = createSingleSampleTimeline(config);
   recovered.push(idr(config, 90000), 90000);
   assert.deepEqual(times(recovered.push(unit(config, 93600), 93600)), [90000, 90000, 3600, 0]);
 });
 
 test('bounds the number of reordered pictures rather than their forward time distance', () => {
   const config = configuration(1, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const order = [0, 5, 1, 2, 3, 4];
   const samples = order.map((index, decodeIndex) => {
     const pts = index * 3600;
@@ -222,7 +233,7 @@ test('bounds the number of reordered pictures rather than their forward time dis
 test('rejects composition offsets that do not fit an MP4 track run', () => {
   const cadence = { numUnitsInTick: 50000, timeScale: 9, fixedFrameRate: true };
   const config = configuration(4, cadence);
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const first = timeline.push(idr(config, 0), 0);
   assert.deepEqual(times(first), [0, -4000000000, 1000000000, 4000000000]);
   assert.throws(() => timeline.push(unit(config, 2000000000), 2000000000), /sample timing/);
@@ -230,13 +241,13 @@ test('rejects composition offsets that do not fit an MP4 track run', () => {
 
   const max = 0xffffffff;
   const limit = configuration(1, { numUnitsInTick: max, timeScale: 180000, fixedFrameRate: true });
-  const edge = createH264SampleTimeline(limit);
+  const edge = createSingleSampleTimeline(limit);
   assert.deepEqual(times(edge.push(idr(limit, 0), 0)), [0, -max, max, max]);
 });
 
 test('rejects sample ends outside the exact integer timestamp range', () => {
   const config = configuration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const limit = Number.MAX_SAFE_INTEGER;
   timeline.push(idr(config, limit - 1), limit - 1);
   assert.deepEqual(times(timeline.push(unit(config, limit), limit)), [limit - 1, limit - 1, 1, 0]);
@@ -244,14 +255,14 @@ test('rejects sample ends outside the exact integer timestamp range', () => {
   assert.equal(timeline.finish(1), undefined);
 
   const fixed = configuration(1, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
-  const reordered = createH264SampleTimeline(fixed);
+  const reordered = createSingleSampleTimeline(fixed);
   assert.throws(() => reordered.push(idr(fixed, limit), limit), /sample timing/);
   assert.throws(() => reordered.push(idr(fixed, 0), 0), /closed/);
 });
 
 test('discards a pending variable-rate sample after an invalid timestamp', () => {
   const config = configuration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(idr(config, 0), 0);
   assert.throws(() => timeline.push(unit(config, 0), 0), /sample timing/);
   assert.equal(timeline.finish(3600), undefined);
@@ -302,7 +313,7 @@ const hrdPicture = (config, pts, removal, output, options = {}) => {
 
 test('uses HRD output delays and removal intervals for variable-rate reordered pictures', () => {
   const config = hrdConfiguration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const input = [
     hrdPicture(config, 0, 0, 4, { first: true, buffering: true }),
     hrdPicture(config, 9000, 2, 7),
@@ -319,7 +330,7 @@ test('uses HRD output delays and removal intervals for variable-rate reordered p
 
 test('unwraps the HRD removal counter and anchors after reception starts mid-period', () => {
   const config = hrdConfiguration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(hrdPicture(config, 0, 254, 2, { first: true }), 0);
   const sample = timeline.push(hrdPicture(config, 1800, 1, 0), 1800);
   assert.deepEqual(times(sample), [0, -3600, 5400, 3600]);
@@ -328,7 +339,7 @@ test('unwraps the HRD removal counter and anchors after reception starts mid-per
 
 test('converts fractional HRD ticks without changing RTP presentation timestamps', () => {
   const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const tick = 1876.875;
   const outputDelays = [4, 7, 1, 0, 2];
   let previous;
@@ -347,7 +358,7 @@ test('converts fractional HRD ticks without changing RTP presentation timestamps
 
 test('accepts signalled progressive frames but rejects unsupported HRD picture structures', () => {
   const config = hrdConfiguration({ vui: { picStructPresent: true } });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   /* Frame structure zero, absent clock timestamp, alignment stop bit. */
   timeline.push(hrdPicture(config, 0, 0, 0, { first: true, picStruct: 0 }), 0);
   assert.deepEqual(times(timeline.push(hrdPicture(config, 3600, 2, 0, {
@@ -368,25 +379,25 @@ test('rejects missing or inconsistent HRD timing without releasing pending sampl
     hrdPicture(config, 3600, 3, 0),
     hrdPicture(config, 0, 0, 0)
   ]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
     assert.throws(() => timeline.push(picture, picture.timestamp), /H.264/);
     assert.equal(timeline.finish(3600), undefined);
     assert.throws(() => timeline.push(picture, picture.timestamp), /closed/);
   }
-  assert.throws(() => createH264SampleTimeline(hrdConfiguration({
+  assert.throws(() => createSingleSampleTimeline(hrdConfiguration({
     vui: { lowDelayHrd: undefined }
   })), /Unsupported H.264 HRD timing/);
 });
 
 test('starts a new HRD clock on discontinuity and does not bridge missing pictures', () => {
   const config = hrdConfiguration();
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(hrdPicture(config, 0, 0, 2, { first: true }), 0);
   const recovered = hrdPicture(config, 90000, 8, 2, { first: true });
   assert.throws(() => timeline.push(recovered, 90000), /new run/);
   assert.equal(timeline.finish(3600), undefined);
-  const next = createH264SampleTimeline(config);
+  const next = createSingleSampleTimeline(config);
   next.push(recovered, 90000);
   assert.deepEqual(times(next.push(hrdPicture(config, 93600, 10, 2), 93600)), [
     90000, 86400, 3600, 3600
@@ -395,7 +406,7 @@ test('starts a new HRD clock on discontinuity and does not bridge missing pictur
 
 test('rejects accumulated HRD clock error even when adjacent intervals fit', () => {
   const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   /* Two VUI ticks are 3753.75 RTP ticks. Rounding every interval up
    * independently produces one full tick of error after four intervals.
    */
@@ -411,7 +422,7 @@ test('rejects accumulated HRD clock error even when adjacent intervals fit', () 
 test('accepts long fractional HRD runs across counter wraps and buffering periods', () => {
   const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
   for (const quantize of [Math.floor, Math.round, Math.ceil]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     const count = 2048;
     let periodStart = 0;
     let last;
@@ -434,7 +445,7 @@ test('accepts long fractional HRD runs across counter wraps and buffering period
 
 test('checks the full range of HRD quantization error, not only the first timestamp', () => {
   const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
   /* Errors relative to the first picture are -0.75, -0.5, -0.25,
    * zero and 0.25 ticks. The final interval is locally valid, but no
@@ -458,7 +469,7 @@ test('infers zero reordering only for the profiles and constraint in Annex E', (
       vui: { maxNumReorderFrames: undefined }
     });
     assert.equal(h264ReorderLimit(config.sps.info), 0);
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.deepEqual(times(timeline.push(unit(config, 9000), 9000)), [0, 0, 9000, 0]);
   }
@@ -468,7 +479,9 @@ test('infers zero reordering only for the profiles and constraint in Annex E', (
       vui: { maxNumReorderFrames: undefined }
     });
     assert.equal(h264ReorderLimit(config.sps.info), 16);
-    assert.throws(() => createH264SampleTimeline(config), /fixed frame timing/);
+    const timeline = createH264SampleTimeline(config);
+    assert.deepEqual(timeline.push(idr(config, 0), 0), []);
+    assert.deepEqual(timeline.finish(3600).map(times), [[0, 0, 3600, 0]]);
   }
 });
 
@@ -498,7 +511,7 @@ test('times reordered fixed-rate pictures when the bound is inferred from the le
     profileIdc: 100, profileCompatibility: 0, levelIdc: 40,
     codedWidth: 1920, codedHeight: 1088, vui: { maxNumReorderFrames: undefined }
   });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.deepEqual(times(timeline.push(idr(config, 0), 0)), [0, -14400, 3600, 14400]);
   assert.deepEqual(times(timeline.push(unit(config, 7200), 7200)), [7200, -10800, 3600, 18000]);
   assert.deepEqual(times(timeline.push(unit(config, 3600), 3600)), [3600, -7200, 3600, 10800]);
@@ -522,7 +535,7 @@ test('rejects reference frames when Annex E infers zero decoded picture bufferin
       vui: { maxNumReorderFrames: undefined }
     });
     assert.throws(() => h264ReorderLimit(config.sps.info), /decoded picture buffer/);
-    assert.throws(() => createH264SampleTimeline(config), /decoded picture buffer/);
+    assert.throws(() => createSingleSampleTimeline(config), /decoded picture buffer/);
     assert.throws(() => h264ReorderLimit({ ...config.sps.info, vui: undefined }), /decoded picture buffer/);
   }
 });
@@ -534,7 +547,7 @@ test('uses RTP intervals for POC type 2 without a declared fixed cadence', () =>
   ]) {
     const config = configuration(0, undefined, { picOrderCntType: 2, vui });
     assert.ok(h264ReorderLimit(config.sps.info) > 0);
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     const clock = createH264PresentationClock();
     const input = [idr(config, 0xfffffff0), unit(config, 2984), unit(config, 11984)];
     assert.equal(timeline.push(input[0], clock(input[0])), undefined);
@@ -552,7 +565,7 @@ test('uses POC type 2 when the SPS has no VUI', () => {
     ...original,
     sps: { ...original.sps, info: { ...original.sps.info, vui: undefined } }
   };
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.equal(timeline.push(idr(config, 0), 0), undefined);
   assert.deepEqual(times(timeline.push(unit(config, 9000), 9000)), [0, 0, 9000, 0]);
   assert.equal(timeline.finish(), undefined);
@@ -561,7 +574,7 @@ test('uses POC type 2 when the SPS has no VUI', () => {
 test('rejects non-increasing POC type 2 timestamps and discards pending data', () => {
   const config = configuration(2, undefined, { picOrderCntType: 2 });
   for (const pts of [0, -1]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(idr(config, 0), 0);
     assert.throws(() => timeline.push(unit(config, pts), pts), /Invalid H.264 sample timing/);
     assert.equal(timeline.finish(3600), undefined);
@@ -575,7 +588,7 @@ test('retains HRD timing when POC type 2 guarantees output order', () => {
     ...original,
     sps: { ...original.sps, info: { ...original.sps.info, picOrderCntType: 2 } }
   };
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.equal(timeline.push(hrdPicture(config, 0, 0, 2, { first: true }), 0), undefined);
   assert.deepEqual(times(timeline.push(hrdPicture(config, 3600, 2, 2), 3600)), [
     0, -3600, 3600, 3600
@@ -588,7 +601,7 @@ test('times the real Baseline SPS with POC type 2 without modifying its metadata
   );
   const config = createH264ParameterSetStore(format).resolve(0);
   assert.equal(config.sps.info.picOrderCntType, 2);
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.equal(timeline.push(idr(config, 0), 0), undefined);
   assert.deepEqual(times(timeline.push(unit(config, 3000), 3000)), [0, 0, 3000, 0]);
   assert.deepEqual(times(timeline.push(unit(config, 12000), 12000)), [3000, 3000, 9000, 0]);
@@ -600,7 +613,7 @@ test('keeps inferred DPB validation for POC type 2', () => {
     codedWidth: 1920, codedHeight: 1088,
     vui: { maxNumReorderFrames: undefined }
   });
-  assert.throws(() => createH264SampleTimeline(config), /decoded picture buffer/);
+  assert.throws(() => createSingleSampleTimeline(config), /decoded picture buffer/);
 });
 
 test('rejects HRD presentation order inconsistent with POC type 2', () => {
@@ -613,7 +626,7 @@ test('rejects HRD presentation order inconsistent with POC type 2', () => {
    * output delay can still produce equal or backwards RTP timestamps.
    */
   for (const [pts, outputDelay] of [[7200, 4], [3600, 2]]) {
-    const timeline = createH264SampleTimeline(poc2);
+    const timeline = createSingleSampleTimeline(poc2);
     timeline.push(hrdPicture(poc2, 0, 0, 4, { first: true }), 0);
     assert.deepEqual(times(timeline.push(hrdPicture(poc2, 7200, 2, 6), 7200)), [
       0, -7200, 3600, 7200
@@ -625,7 +638,7 @@ test('rejects HRD presentation order inconsistent with POC type 2', () => {
   }
 
   /* POC type 0 can legitimately decode a later picture before a B picture. */
-  const reordered = createH264SampleTimeline(config);
+  const reordered = createSingleSampleTimeline(config);
   reordered.push(hrdPicture(config, 0, 0, 4, { first: true }), 0);
   reordered.push(hrdPicture(config, 7200, 2, 6), 7200);
   assert.deepEqual(times(reordered.push(hrdPicture(config, 3600, 4, 2), 3600)), [
@@ -642,7 +655,7 @@ test('uses variable RTP intervals with signalled progressive picture structure',
     { picOrderCntType: 2, vui: { picStructPresent: true, maxNumReorderFrames: undefined } }
   ]) {
     const config = configuration(0, undefined, options);
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     const nalUnits = [structureNal(0x04)]; /* Frame, no clock timestamp, alignment. */
     const first = { ...idr(config, 0), nalUnits };
     assert.equal(timeline.push(first, 0), undefined);
@@ -660,7 +673,7 @@ test('uses fixed cadence for reordered pictures with signalled progressive struc
   const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true }, {
     vui: { picStructPresent: true }
   });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const nalUnits = [structureNal(0x04)];
   const samples = [0, 7508, 3754].map((pts, index) => {
     const picture = index === 0 ? { ...idr(config, pts), nalUnits } : unit(config, pts, { nalUnits });
@@ -688,7 +701,7 @@ test('requires a supported picture structure in every signalled access unit', ()
     [[structureNal(0x04), structureNal(0x04)], /Duplicate H.264 picture timing/]
   ];
   for (const [nalUnits, error] of cases) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push({ ...idr(config, 0), nalUnits: [structureNal(0x04)] }, 0);
     assert.throws(() => timeline.push(unit(config, 3600, { nalUnits }), 3600), error);
     assert.equal(timeline.finish(3600), undefined);
@@ -700,7 +713,7 @@ test('rejects unsupported structure before returning a fixed-cadence sample', ()
   const config = configuration(1, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true }, {
     vui: { picStructPresent: true }
   });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   assert.throws(() => timeline.push({ ...idr(config, 0), nalUnits: [structureNal(0x72)] }, 0),
     /Unsupported H.264 picture structure/);
   assert.equal(timeline.finish(), undefined);
@@ -709,7 +722,7 @@ test('rejects unsupported structure before returning a fixed-cadence sample', ()
 
 test('rejects inconsistent fixed cadence quantization across pictures', () => {
   const config = configuration(1, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   timeline.push(idr(config, 0), 0);
   /* The error range is already 1.25 ticks after these two timestamps. */
   timeline.push(unit(config, 7508), 7508);
@@ -721,7 +734,7 @@ test('rejects inconsistent fixed cadence quantization across pictures', () => {
 test('accepts a single fractional clock phase in reordered fixed cadence', () => {
   const config = configuration(2, { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true });
   for (const phase of [0, 0.125, 0.5, 0.875]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     for (const [decodeIndex, index] of [0, 3, 1, 2, 6, 4, 5].entries()) {
       const pts = Math.floor(phase + index * 3753.75);
       const picture = decodeIndex === 0 ? idr(config, pts) : unit(config, pts);
@@ -733,7 +746,7 @@ test('accepts a single fractional clock phase in reordered fixed cadence', () =>
 
 test('uses actual HRD removal times when low-delay permits late removal', () => {
   const config = hrdConfiguration({ vui: { lowDelayHrd: true } });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   /* Nominal removal intervals are two ticks. The actual removal of the
    * second picture is late by two ticks, and the next picture is late
    * by one tick. The fourth picture returns to the nominal schedule.
@@ -751,7 +764,7 @@ test('uses actual HRD removal times when low-delay permits late removal', () => 
   assert.deepEqual(times(timeline.finish(3600)), [10800, 7200, 3600, 3600]);
 
   const normal = hrdConfiguration();
-  const strict = createH264SampleTimeline(normal);
+  const strict = createSingleSampleTimeline(normal);
   strict.push(hrdPicture(normal, 0, 0, 2, { first: true }), 0);
   assert.throws(() => strict.push(hrdPicture(normal, 7200, 2, 2), 7200), /Inconsistent H.264 HRD timing/);
 });
@@ -761,7 +774,7 @@ test('preserves fractional RTP presentation timestamps with low-delay HRD', () =
     timing: { numUnitsInTick: 1001, timeScale: 48000 },
     vui: { lowDelayHrd: true, picStructPresent: true }
   });
-  const timeline = createH264SampleTimeline(config);
+  const timeline = createSingleSampleTimeline(config);
   const tick = 1876.875;
   for (const [index, actual] of [0, 4, 5, 6, 8].entries()) {
     const pts = Math.round(actual * tick);
@@ -784,10 +797,99 @@ test('rejects missing timing or non-increasing actual decode times with low-dela
     hrdPicture(config, 3600, 2, 2),
     hrdPicture(config, 3600, 2, 3)
   ]) {
-    const timeline = createH264SampleTimeline(config);
+    const timeline = createSingleSampleTimeline(config);
     timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
     assert.throws(() => timeline.push(picture, 3600), /H.264 HRD/);
     assert.equal(timeline.finish(3600), undefined);
     assert.throws(() => timeline.push(picture, 3600), /closed/);
   }
+});
+
+test('constructs variable-rate reordered timing from presentation intervals', () => {
+  const config = configuration(1);
+  const timeline = createH264SampleTimeline(config);
+  const input = [0, 11000, 3000, 18000, 15000, 26000].map((pts, index) =>
+    index === 0 ? idr(config, pts) : unit(config, pts)
+  );
+  const output = input.flatMap((picture) => timeline.push(picture, picture.timestamp));
+  output.push(...timeline.finish(4000));
+  assert.deepEqual(output.map((sample) => sample.unit), input);
+  assert.deepEqual(output.map(times), [
+    [0, 0, 3000, 0],
+    [11000, 3000, 4000, 8000],
+    [3000, 7000, 8000, -4000],
+    [18000, 15000, 8000, 3000],
+    [15000, 23000, 3000, -8000],
+    [26000, 26000, 4000, 0]
+  ]);
+  assert.deepEqual(timeline.finish(), []);
+});
+
+test('allows more later decoded pictures than the reorder bound', () => {
+  const config = configuration(1);
+  const timeline = createH264SampleTimeline(config);
+  const input = [0, 20000, 1000, 4000, 10000, 15000, 25000, 30000];
+  const output = input.flatMap((pts, i) => timeline.push(
+    i === 0 ? idr(config, pts) : unit(config, pts), pts
+  ));
+  output.push(...timeline.finish(2000));
+  assert.deepEqual(output.map((sample) => sample.presentationTimestamp), input);
+  const ordered = [...output].sort((a, b) => a.presentationTimestamp - b.presentationTimestamp);
+  assert.deepEqual(ordered.map((sample) => sample.duration), [1000, 3000, 6000, 5000, 5000, 5000, 5000, 2000]);
+  for (let i = 1; i < output.length; i++) {
+    assert.equal(output[i].decodeTimestamp, output[i - 1].decodeTimestamp + output[i - 1].duration);
+  }
+});
+
+test('rejects duplicate timestamps and excessive variable-rate reordering', () => {
+  const config = configuration(1);
+  for (const sequence of [[0, 3000, 3000], [0, 9000, 12000, 3000], [0, -1]]) {
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(idr(config, 0), 0);
+    assert.throws(() => {
+      for (const pts of sequence.slice(1)) {
+        timeline.push(unit(config, pts), pts);
+      }
+    }, /H.264/);
+    assert.deepEqual(timeline.finish(3600), []);
+    assert.throws(() => timeline.push(unit(config, 15000), 15000), /closed/);
+  }
+});
+
+test('does not release variable-rate pictures after an untimed final presentation picture', () => {
+  const config = configuration(1);
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(idr(config, 0), 0);
+  timeline.push(unit(config, 10000), 10000);
+  const first = timeline.push(unit(config, 3000), 3000);
+  assert.deepEqual(first.map(times), [[0, 0, 3000, 0]]);
+  assert.deepEqual(timeline.finish(), []);
+});
+
+test('discards queued variable-rate pictures on interruption', () => {
+  const config = configuration(2);
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(idr(config, 0), 0);
+  timeline.push(unit(config, 9000), 9000);
+  timeline.abort();
+  assert.deepEqual(timeline.finish(3600), []);
+  assert.throws(() => timeline.push(unit(config, 3600), 3600), /closed/);
+});
+
+test('bounds variable-rate storage by picture count and retained bytes', () => {
+  const config = configuration(1);
+  const count = createH264SampleTimeline(config);
+  count.push(idr(config, 0), 0);
+  count.push(unit(config, 1000000), 1000000);
+  for (let pts = 1; pts <= 255; pts++) {
+    count.push(unit(config, pts), pts);
+  }
+  assert.throws(() => count.push(unit(config, 256), 256), /storage limits/);
+  assert.deepEqual(count.finish(3600), []);
+
+  const bytes = createH264SampleTimeline(config);
+  const nalUnits = [new Uint8Array(32 * 1024 * 1024)];
+  bytes.push({ ...idr(config, 0), nalUnits }, 0);
+  assert.throws(() => bytes.push(unit(config, 3600, { nalUnits: [Uint8Array.of(1)] }), 3600), /storage limits/);
+  assert.deepEqual(bytes.finish(3600), []);
 });
