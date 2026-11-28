@@ -134,6 +134,17 @@ See [RFC 3640](https://www.rfc-editor.org/rfc/rfc3640.html#section-3.3.6),
 [Axis SDP examples](https://developer.axis.com/vapix/network-video/video-streaming/),
 and the upstream [AAC settings](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/helpers/aacSettings.ts).
 
+`rtsp/aac/aacDepacketizer.ts` uses each AU header to split concatenated
+frames and reassemble fragmented frames. RFC 3640 limits one AAC-hbr AU
+to 8191 bytes; only one fragment is retained. A damaged timestamp is
+discarded, and the next valid AU marks a discontinuity. The RTP clock
+and declared frame duration determine each AU timestamp, including
+wraparound. No interval is stretched to replace lost audio.
+
+The [AAC fixture notes](../../../../tests/fixtures/aac-timing.md) describe
+the real FFmpeg frames used in the depacketizer regression tests.
+See also the upstream [AAC parser](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/aacdepay/parser.ts).
+
 ## Native MP4 generation
 
 `mp4/mp4Boxes.ts` writes bounded big-endian ISO BMFF boxes.
