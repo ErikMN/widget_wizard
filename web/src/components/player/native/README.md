@@ -230,8 +230,13 @@ order. A following picture or non-picture boundary completes the pending
 picture, independent of RTP markers. With missing markers the depacketizer
 may delay delivery by another timestamp. End of sequence and end of stream
 NAL units with the picture timestamp release the final picture without a
-marker. A clean transport completion without such a boundary still needs
-explicit handling during playback integration.
+marker. At a caller-confirmed clean end, the assembler's `finish`
+drains the depacketizer and then the pending picture, even without a
+final marker. It returns undefined for a damaged tail rather than
+claiming a clean end; the sample timeline must then be aborted.
+Call `abort` on loss of the transport, user stop or a failed session.
+An RTP marker or RTCP goodbye alone cannot establish completeness.
+The caller must determine whether completion is clean.
 
 After startup, loss or configuration change, the assembler waits for an
 IDR with an observed start boundary and macroblock zero. This rejects
