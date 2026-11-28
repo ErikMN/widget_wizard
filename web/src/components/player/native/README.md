@@ -278,6 +278,18 @@ This helper does not yet collect reports or correct clock drift.
 See the upstream [MP4 muxer](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/index.ts)
 for its use of NTP presentation times.
 
+`rtcpTrackClock.ts` retains one sender report per selected track for initial
+synchronization. Before the RTP source is known, only the latest usable
+report is retained; a report from another source is discarded when the
+track binds. Use the RTP timestamp that establishes the track timeline
+origin, which may differ from the first packet received. Once a matching
+report is retained for a bound source, later reports cannot change it.
+An all-zero NTP timestamp is unavailable (RFC 3550 section 6.4.1).
+Missing reports leave the anchor unavailable rather than guessing from
+packet arrival times. The caller owns the startup deadline, source
+termination and cleanup. Create a new clock after a seek or reconnect.
+Drift correction and playback integration remain separate work.
+
 The helpers in `rtsp/jpeg` rebuild complete JPEG images from RTP fragments.
 They retain the Axis dimension fallback, support generated and transmitted
 quantization tables, and discard incomplete frames instead of passing them
