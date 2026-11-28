@@ -268,6 +268,16 @@ later audio and video synchronization, and goodbye messages that identify
 ended sources. Both validate packet boundaries; decoding, timing and
 handling missing packets belong to the media handlers.
 
+`rtcpClock.ts` calculates the initial offset between two RTP clock anchors
+from their sender reports (RFC 3550 sections 4, 5.1 and 6.4.1).
+It requires a matching source for each report and a common NTP reference
+clock. RTP and NTP wraparound are handled using relative integer times.
+The result is rounded once to the target clock ticks and may be negative.
+The caller must choose a common media origin before generating MP4.
+This helper does not yet collect reports or correct clock drift.
+See the upstream [MP4 muxer](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/index.ts)
+for its use of NTP presentation times.
+
 The helpers in `rtsp/jpeg` rebuild complete JPEG images from RTP fragments.
 They retain the Axis dimension fallback, support generated and transmitted
 quantization tables, and discard incomplete frames instead of passing them
