@@ -265,8 +265,9 @@ RTP timestamps specify presentation time, not decode time. The Axis
 derives durations from adjacent RTP timestamps, which is insufficient for
 reordered pictures.
 
-`h264SampleTiming.ts` constructs a decode schedule for progressive video
-with an explicit reordering bound and no signalled picture structures.
+Without HRD, `h264SampleTiming.ts` constructs a decode schedule for
+progressive video using an explicit reordering bound and no signalled
+picture structures.
 For non-reordered pictures, decode and presentation times are equal.
 The next picture determines the preceding sample's duration. At a clean
 end, the caller must supply the final duration or omit the untimed sample.
@@ -284,8 +285,9 @@ presentation offsets. Durations and composition offsets must fit MP4
 unsigned 32-bit fields, and sample end times must remain exact integers.
 A rejected sample closes the timeline and discards pending data. Create
 a new timeline at each discontinuity rather than timing samples across
-the loss. Fields, multiple display events, variable-rate reordered video
-and streams with no explicit reordering bound are not supported here.
+the loss. Without HRD, variable-rate reordered video and streams with no
+explicit reordering bound are not supported.
+
 `h264Sei.ts` reads buffering period and picture timing messages from an
 assembled access unit using its selected SPS (H.264 Annex D). It retains
 initial buffer delays in 90 kHz ticks, removal and output delays in VUI
@@ -297,10 +299,28 @@ extensions are not supported. Missing messages are reported as absent,
 even when required by the SPS; the timing consumer must handle loss.
 Full HRD buffer conformance and clock timestamp semantics are not checked.
 
-Using these SEI values to construct decode times and supporting inferred
-profile defaults remain separate work, followed by MP4 generation and
-browser integration. Optional PPS extensions and the remaining slice
-syntax are not interpreted.
+`h264HrdTiming.ts` uses picture timing SEI to derive decode times for
+progressive pictures when HRD timing is present and low-delay operation
+is disabled.
+The DPB output delay is converted to RTP clock ticks and subtracted
+from PTS. The CPB removal counter checks the interval between pictures,
+including wraparound and the reset after a buffering period. Intervals
+must be shorter than one counter cycle. The full range of timestamp
+rounding errors relative to the first picture must stay below one RTP
+tick, even across buffering periods. This prevents cumulative drift
+between the RTP and HRD clocks. Sample duration comes from the following
+decode time, so variable-rate reordered pictures are supported
+when their timing is signalled. No explicit reordering bound is needed
+for this path. Missing or inconsistent SEI closes the timeline.
+
+This is not a full HRD simulation; initial buffer arrival delays do
+not establish the RTP timeline. Low-delay HRD and field or repeated
+picture structures remain unsupported. A final pending sample requires
+a known duration, as in the non-reordered path.
+
+Timing without sufficient HRD or VUI signalling remains outstanding,
+followed by MP4 generation and browser integration. Optional PPS
+extensions and the remaining slice syntax are not interpreted.
 
 Multiple selected tracks require session-wide control. RTSP command
 authentication, separate sessions for individual tracks and general RTSP

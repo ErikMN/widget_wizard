@@ -255,3 +255,191 @@ test('discards a pending variable-rate sample after an invalid timestamp', () =>
   assert.equal(timeline.finish(3600), undefined);
   assert.throws(() => timeline.push(unit(config, 3600), 3600), /closed/);
 });
+
+/* The synthetic HRD configuration uses 8-bit delays and a 50 Hz VUI clock. */
+const hrdConfiguration = (options = {}) => configuration(undefined, {
+  numUnitsInTick: 1, timeScale: 50, fixedFrameRate: false, ...options.timing
+}, {
+  vui: {
+    maxNumReorderFrames: undefined,
+    lowDelayHrd: false,
+    nalHrd: {
+      cpbCount: 1, initialCpbRemovalDelayLength: 8, cpbRemovalDelayLength: 8,
+      dpbOutputDelayLength: 8, timeOffsetLength: 0
+    },
+    ...options.vui
+  }
+});
+
+const hrdPicture = (config, pts, removal, output, options = {}) => {
+  const { first = false, buffering = false, picStruct } = options;
+  const rbsp = [];
+  if (buffering) {
+    /* SPS zero, initial delay one, offset zero, payload alignment. */
+    rbsp.push(0, 3, 0x80, 0x80, 0x40);
+  }
+  rbsp.push(1, picStruct === undefined ? 2 : 3, removal, output);
+  if (picStruct !== undefined) {
+    /* Four structure bits, absent clock timestamp, payload alignment. */
+    rbsp.push((picStruct << 4) | 0x04);
+  }
+  rbsp.push(0x80);
+  const nal = [6];
+  let zeros = 0;
+  for (const byte of rbsp) {
+    if (zeros === 2 && byte <= 3) {
+      nal.push(3);
+      zeros = 0;
+    }
+    nal.push(byte);
+    zeros = byte === 0 ? zeros + 1 : 0;
+  }
+  const picture = first ? idr(config, pts) : unit(config, pts);
+  return { ...picture, nalUnits: [Uint8Array.from(nal)] };
+};
+
+test('uses HRD output delays and removal intervals for variable-rate reordered pictures', () => {
+  const config = hrdConfiguration();
+  const timeline = createH264SampleTimeline(config);
+  const input = [
+    hrdPicture(config, 0, 0, 4, { first: true, buffering: true }),
+    hrdPicture(config, 9000, 2, 7),
+    hrdPicture(config, 1800, 5, 0, { buffering: true }),
+    hrdPicture(config, 5400, 1, 1)
+  ];
+  const output = input.map((picture) => timeline.push(picture, picture.timestamp));
+  assert.equal(output[0], undefined);
+  assert.deepEqual(times(output[1]), [0, -7200, 3600, 7200]);
+  assert.deepEqual(times(output[2]), [9000, -3600, 5400, 12600]);
+  assert.deepEqual(times(output[3]), [1800, 1800, 1800, 0]);
+  assert.deepEqual(times(timeline.finish(3600)), [5400, 3600, 3600, 1800]);
+});
+
+test('unwraps the HRD removal counter and anchors after reception starts mid-period', () => {
+  const config = hrdConfiguration();
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(hrdPicture(config, 0, 254, 2, { first: true }), 0);
+  const sample = timeline.push(hrdPicture(config, 1800, 1, 0), 1800);
+  assert.deepEqual(times(sample), [0, -3600, 5400, 3600]);
+  assert.equal(timeline.finish(), undefined);
+});
+
+test('converts fractional HRD ticks without changing RTP presentation timestamps', () => {
+  const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
+  const timeline = createH264SampleTimeline(config);
+  const tick = 1876.875;
+  const outputDelays = [4, 7, 1, 0, 2];
+  let previous;
+  for (const [index, delay] of outputDelays.entries()) {
+    const pts = Math.round((index * 2 + delay) * tick) - Math.round(4 * tick);
+    const picture = hrdPicture(config, pts, index * 2, delay, { first: index === 0 });
+    const sample = timeline.push(picture, pts);
+    if (sample) {
+      assert.equal(sample.unit, previous);
+      assert.equal(sample.presentationTimestamp, previous.timestamp);
+      assert.ok(Math.abs(sample.duration - 2 * tick) < 2);
+    }
+    previous = picture;
+  }
+});
+
+test('accepts signalled progressive frames but rejects unsupported HRD picture structures', () => {
+  const config = hrdConfiguration({ vui: { picStructPresent: true } });
+  const timeline = createH264SampleTimeline(config);
+  /* Frame structure zero, absent clock timestamp, alignment stop bit. */
+  timeline.push(hrdPicture(config, 0, 0, 0, { first: true, picStruct: 0 }), 0);
+  assert.deepEqual(times(timeline.push(hrdPicture(config, 3600, 2, 0, {
+    picStruct: 0
+  }), 3600)), [0, 0, 3600, 0]);
+  /* Top field structure one, absent clock timestamp, alignment stop bit. */
+  assert.throws(() => timeline.push(hrdPicture(config, 7200, 4, 0, {
+    picStruct: 1
+  }), 7200), /picture structure/);
+  assert.equal(timeline.finish(3600), undefined);
+});
+
+test('rejects missing or inconsistent HRD timing without releasing pending samples', () => {
+  const config = hrdConfiguration();
+  for (const picture of [
+    unit(config, 3600),
+    hrdPicture(config, 3600, 0, 0),
+    hrdPicture(config, 3600, 3, 0),
+    hrdPicture(config, 0, 0, 0)
+  ]) {
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
+    assert.throws(() => timeline.push(picture, picture.timestamp), /H.264/);
+    assert.equal(timeline.finish(3600), undefined);
+    assert.throws(() => timeline.push(picture, picture.timestamp), /closed/);
+  }
+  assert.throws(() => createH264SampleTimeline(hrdConfiguration({
+    vui: { lowDelayHrd: true }
+  })), /Unsupported H.264 HRD timing/);
+});
+
+test('starts a new HRD clock on discontinuity and does not bridge missing pictures', () => {
+  const config = hrdConfiguration();
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(hrdPicture(config, 0, 0, 2, { first: true }), 0);
+  const recovered = hrdPicture(config, 90000, 8, 2, { first: true });
+  assert.throws(() => timeline.push(recovered, 90000), /new run/);
+  assert.equal(timeline.finish(3600), undefined);
+  const next = createH264SampleTimeline(config);
+  next.push(recovered, 90000);
+  assert.deepEqual(times(next.push(hrdPicture(config, 93600, 10, 2), 93600)), [
+    90000, 86400, 3600, 3600
+  ]);
+});
+
+test('rejects accumulated HRD clock error even when adjacent intervals fit', () => {
+  const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
+  const timeline = createH264SampleTimeline(config);
+  /* Two VUI ticks are 3753.75 RTP ticks. Rounding every interval up
+   * independently produces one full tick of error after four intervals.
+   */
+  timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
+  for (let index = 1; index < 4; index++) {
+    const pts = index * 3754;
+    assert.equal(timeline.push(hrdPicture(config, pts, index * 2, 0), pts).duration, 3754);
+  }
+  assert.throws(() => timeline.push(hrdPicture(config, 15016, 8, 0), 15016), /Inconsistent H.264 HRD timing/);
+  assert.equal(timeline.finish(3600), undefined);
+});
+
+test('accepts long fractional HRD runs across counter wraps and buffering periods', () => {
+  const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
+  for (const quantize of [Math.floor, Math.round, Math.ceil]) {
+    const timeline = createH264SampleTimeline(config);
+    const count = 2048;
+    let periodStart = 0;
+    let last;
+    for (let index = 0; index < count; index++) {
+      const buffering = index % 257 === 0;
+      const removal = ((index - periodStart) * 2) % 256;
+      const pts = quantize(index * 3753.75);
+      const picture = hrdPicture(config, pts, removal, 0, {
+        first: index === 0, buffering
+      });
+      last = timeline.push(picture, pts);
+      if (buffering) {
+        periodStart = index;
+      }
+    }
+    assert.equal(last.decodeTimestamp + last.duration, quantize((count - 1) * 3753.75));
+    timeline.finish();
+  }
+});
+
+test('checks the full range of HRD quantization error, not only the first timestamp', () => {
+  const config = hrdConfiguration({ timing: { numUnitsInTick: 1001, timeScale: 48000 } });
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
+  /* Errors relative to the first picture are -0.75, -0.5, -0.25,
+   * zero and 0.25 ticks. The final interval is locally valid, but no
+   * single quantization phase can produce this entire sequence.
+   */
+  for (const [index, pts] of [3753, 7507, 11261, 15015].entries()) {
+    timeline.push(hrdPicture(config, pts, (index + 1) * 2, 0), pts);
+  }
+  assert.throws(() => timeline.push(hrdPicture(config, 18769, 10, 0), 18769), /Inconsistent H.264 HRD timing/);
+});
