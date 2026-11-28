@@ -322,12 +322,12 @@ even when required by the SPS; the timing consumer must handle loss.
 Full HRD buffer conformance and clock timestamp semantics are not checked.
 
 `h264HrdTiming.ts` uses picture timing SEI to derive decode times for
-progressive pictures when HRD timing is present and low-delay operation
-is disabled.
+progressive pictures when HRD timing is present.
+Equation C-12 relates DPB output to actual CPB removal time.
 The DPB output delay is converted to RTP clock ticks and subtracted
-from PTS. The CPB removal counter checks the interval between pictures,
-including wraparound and the reset after a buffering period. Intervals
-must be shorter than one counter cycle. Both timing paths assume that
+from PTS. Without low-delay HRD, the CPB removal counter checks the
+interval between pictures, including wraparound and the reset after
+a buffering period. Intervals must be shorter than one counter cycle. Both timing paths assume that
 RTP timestamps quantize the same display clock as the bitstream timing,
 with a constant origin difference. The shared check in `h264Timing.ts`
 bounds the full range of rounding errors to less than one RTP tick,
@@ -338,10 +338,18 @@ decode time, so variable-rate reordered pictures are supported
 when their timing is signalled. No explicit reordering bound is needed
 for this path. Missing or inconsistent SEI closes the timeline.
 
+Low-delay HRD permits actual removal later than the nominal time
+(Annex C.1.2, equations C-10 and C-11). The same DPB output delay
+determines the decode time, but nominal CPB counters cannot verify
+actual removal intervals. In low-delay mode we therefore check the
+resulting decode times for strict increase and representable sample
+timing, not their agreement with nominal CPB counters or the clock
+quantization check. The original RTP PTS remains authoritative.
+
 This is not a full HRD simulation; initial buffer arrival delays do
-not establish the RTP timeline. Low-delay HRD and field or repeated
-picture structures remain unsupported. A final pending sample requires
-a known duration, as in the non-reordered path.
+not establish the RTP timeline. Field and repeated picture structures
+remain unsupported. A final pending sample requires a known duration,
+as in the non-reordered path.
 
 Timing without sufficient HRD or VUI signalling remains outstanding,
 followed by MP4 generation and browser integration. Optional PPS
