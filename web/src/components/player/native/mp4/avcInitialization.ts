@@ -3,20 +3,16 @@
  * ISO/IEC 14496-12 defines the movie and track boxes; ISO/IEC 14496-15
  * defines the AVC sample entry and decoder configuration record.
  * See the W3C ISO BMFF byte stream format, section 3.
- * One video track, no samples in the initial sample table.
+ * One video track and optional AAC audio, with empty sample tables.
  */
+import type { AacFormat } from '../rtsp/aac/aacFormat';
 import type { H264Configuration } from '../rtsp/h264/h264Configuration';
 import { H264_CLOCK_RATE } from '../rtsp/h264/h264Timing';
 import { ascii, box, fullBox, joinBytes, u8, u16, u32 } from './mp4Boxes';
+import { dataInformation, emptySampleTable, trackExtends, unityMatrix } from './mp4TrackBoxes';
+import { AAC_TRACK_ID, createAacTrack } from './aacTrack';
 
 export const AVC_TRACK_ID = 1;
-
-/* Unity transformation matrix: 16.16 and 2.30 fixed-point values. */
-const matrix = joinBytes(
-  u32(0x10000), u32(0), u32(0),
-  u32(0), u32(0x10000), u32(0),
-  u32(0), u32(0), u32(0x40000000)
-);
 
 export const avcDecoderConfiguration = (configuration: H264Configuration) => {
   const { sps, pps } = configuration;
@@ -45,7 +41,7 @@ export const avcDecoderConfiguration = (configuration: H264Configuration) => {
   return joinBytes(...parts);
 };
 
-export const createAvcInitialization = (configuration: H264Configuration) => {
+export const createAvcInitialization = (configuration: H264Configuration, audio?: AacFormat) => {
   const { width, height, codec } = configuration.sps.info;
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 1 || width > 65535 || height < 1 || height > 65535) {
@@ -57,17 +53,10 @@ export const createAvcInitialization = (configuration: H264Configuration) => {
     u16(width), u16(height), u32(0x480000), u32(0x480000),
     u32(0), u16(1), new Uint8Array(32), u16(24), u16(0xffff), avcC
   );
-  const stbl = box('stbl',
-    fullBox('stsd', 0, 0, u32(1), avc1),
-    fullBox('stts', 0, 0, u32(0)),
-    fullBox('stsc', 0, 0, u32(0)),
-    fullBox('stsz', 0, 0, u32(0), u32(0)),
-    fullBox('stco', 0, 0, u32(0))
-  );
   const minf = box('minf',
     fullBox('vmhd', 0, 1, new Uint8Array(8)),
-    box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1))),
-    stbl
+    dataInformation(),
+    emptySampleTable(avc1)
   );
   const mdia = box('mdia',
     fullBox('mdhd', 0, 0, u32(0), u32(0), u32(H264_CLOCK_RATE), u32(0), u16(0x55c4), u16(0)),
@@ -78,18 +67,25 @@ export const createAvcInitialization = (configuration: H264Configuration) => {
     fullBox('tkhd', 0, 7,
       u32(0), u32(0), u32(AVC_TRACK_ID), u32(0), u32(0),
       new Uint8Array(8), u16(0), u16(0), u16(0), u16(0),
-      matrix, u32(width * 65536), u32(height * 65536)
+      unityMatrix, u32(width * 65536), u32(height * 65536)
     ),
     mdia
   );
+  const tracks = [trak];
+  const extendsBoxes = [trackExtends(AVC_TRACK_ID)];
+  if (audio) {
+    tracks.push(createAacTrack(audio));
+    extendsBoxes.push(trackExtends(AAC_TRACK_ID));
+  }
   const moov = box('moov',
     fullBox('mvhd', 0, 0,
       u32(0), u32(0), u32(H264_CLOCK_RATE), u32(0), u32(0x10000),
-      u16(0x100), new Uint8Array(10), matrix, new Uint8Array(24), u32(AVC_TRACK_ID + 1)
+      u16(0x100), new Uint8Array(10), unityMatrix, new Uint8Array(24), u32((audio ? AAC_TRACK_ID : AVC_TRACK_ID) + 1)
     ),
-    trak,
-    box('mvex', fullBox('trex', 0, 0, u32(AVC_TRACK_ID), u32(1), u32(0), u32(0), u32(0)))
+    ...tracks,
+    box('mvex', ...extendsBoxes)
   );
   const ftyp = box('ftyp', ascii('iso6'), u32(0), ascii('iso6'), ascii('avc1'), ascii('mp41'));
-  return { mime: `video/mp4; codecs="${codec}"`, bytes: joinBytes(ftyp, moov) };
+  const codecs = audio ? `${codec}, ${audio.codec}` : codec;
+  return { mime: `video/mp4; codecs="${codecs}"`, bytes: joinBytes(ftyp, moov) };
 };
