@@ -37,7 +37,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     throw new Error('Unsupported H.264 picture timing');
   }
   const hrdClock = vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
-  const reorderLimit = hrdClock ? undefined : h264ReorderLimit(sps);
+  const reorderLimit = h264ReorderLimit(sps);
   /* H.264 section 8.2.1.3: POC type 2 has identical output and decode
    * order even when the decoded picture buffer allows reordering.
    */
@@ -83,6 +83,8 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   let nextPresentationIndex = 0n;
   const waiting = new Set<bigint>();
   let closed = false;
+  const hrdPresentation: number[] = [];
+  let hrdPresentationFloor: number | undefined;
 
   const pushSample = (
     unit: H264AccessUnit,
@@ -127,6 +129,26 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       /* A known output order also applies when HRD supplies decode times. */
       if (reorder === 0 && pending && presentationTimestamp <= pending.presentationTimestamp) {
         throw new Error('Invalid H.264 sample timing: non-increasing presentation timestamp');
+      }
+      /* HRD timing does not override the SPS output order restriction.
+       * Retain the largest timestamps up to the reordering limit.
+       * A later picture cannot precede the greatest removed timestamp.
+       */
+      if (hrdClock && reorder !== undefined && reorder > 0) {
+        let index = 0;
+        while (index < hrdPresentation.length && hrdPresentation[index] < presentationTimestamp) {
+          index++;
+        }
+        if (
+          (hrdPresentationFloor !== undefined && presentationTimestamp < hrdPresentationFloor) ||
+          hrdPresentation.length - index > reorder
+        ) {
+          throw new Error('H.264 picture exceeds the declared reorder bound');
+        }
+        hrdPresentation.splice(index, 0, presentationTimestamp);
+        if (hrdPresentation.length > reorder) {
+          hrdPresentationFloor = hrdPresentation.shift();
+        }
       }
       /* HRD supplies a decode time; without reordering it equals PTS.
        * In either case the next decode time determines sample duration.
@@ -194,6 +216,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     closed = true;
     pending = undefined;
     waiting.clear();
+    hrdPresentation.length = 0;
     variable?.clear();
   };
 
