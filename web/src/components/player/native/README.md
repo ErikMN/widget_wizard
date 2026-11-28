@@ -291,24 +291,49 @@ available. For non-reordered playback without HRD, decode and
 presentation times are equal.
 The next picture determines the preceding sample's duration. At a clean
 end, the caller must supply the final duration or omit the untimed sample.
-For reordered pictures, an explicitly declared fixed frame cadence is
-required. Decode times are spaced at this cadence with a lead equal to
-the declared reordering bound. Fractional frame intervals are rounded
+For reordered pictures with a declared fixed frame cadence, decode
+times are spaced at this cadence with a lead equal to the reordering
+bound. Fractional frame intervals are rounded
 at each boundary to avoid cumulative drift. Presentation times remain
 the original RTP times. Timestamp errors relative to the declared
 cadence must all fit within one RTP tick, even in decoding order.
 The number of reordered pictures is bounded.
 
+Without fixed timing, `h264VariableTiming.ts` uses the SPS reordering
+bound to determine when consecutive presentation times are known.
+It retains pictures in decoding order and sorts their timestamps
+separately. When the sorted queue contains the bound plus two
+timestamps, no subsequent picture can precede the second timestamp
+without exceeding the bound (Annex E.2.1). The first picture's
+presentation duration is then known. Once durations are available,
+pictures are released in decoding order, with consecutive decode times
+starting at the first RTP PTS. This preserves each picture's display
+interval without assuming a frame rate. Decode times can be later
+than presentation times; the MP4 writer must use signed composition
+offsets where needed. See ISO/IEC 14496-12 and
+[ETSI TS 103 285](https://www.etsi.org/deliver/etsi_ts/103200_103299/103285/01.04.01_60/ts_103285v010401p.pdf).
+
+The reordering bound is not a bound on the number of pictures waiting
+behind a decode-order dependency. Variable timing retains at most 256
+pictures and 32 MiB of NAL data. Exceeding either limit closes the run.
+A call to the sample timeline can release several samples. At a clean
+end, a supplied final duration belongs to the last picture in
+presentation order for variable timing. If it is unknown, the untimed
+picture and all later pictures in decoding order are omitted.
+On interruption, abort the timeline without flushing it.
+
 These are playback decode times, not recovered sender DTS. All times
 are in 90 kHz ticks; initial decode times may be negative. The future
 muxer must choose a common non-negative media timeline without losing
-presentation offsets. Durations and composition offsets must fit MP4
-unsigned 32-bit fields, and sample end times must remain exact integers.
+presentation offsets. Durations must fit MP4 unsigned 32-bit fields.
+Composition offsets must fit an unsigned 32-bit field when nonnegative
+or a signed 32-bit field when negative. A track run containing negative
+offsets uses version one; split runs if an unsigned offset would not
+fit there. Sample end times must remain exact integers.
 A rejected sample closes the timeline and discards pending data. Create
 a new timeline at each discontinuity rather than timing samples across
 the loss. Without HRD, streams for which reordering is possible still
-require a known bound and fixed frame timing. Unknown level defaults
-are not guessed.
+require a known bound. Unknown level defaults are not guessed.
 
 `h264Sei.ts` reads buffering period and picture timing messages from an
 assembled access unit using its selected SPS (H.264 Annex D). It retains
@@ -351,8 +376,8 @@ not establish the RTP timeline. Field and repeated picture structures
 remain unsupported. A final pending sample requires a known duration,
 as in the non-reordered path.
 
-Timing without sufficient HRD or VUI signalling remains outstanding,
-followed by MP4 generation and browser integration. Optional PPS
+Streams without a known reordering bound or usable HRD timing remain
+unsupported. MP4 generation and browser integration are outstanding. Optional PPS
 extensions and the remaining slice syntax are not interpreted.
 
 Multiple selected tracks require session-wide control. RTSP command

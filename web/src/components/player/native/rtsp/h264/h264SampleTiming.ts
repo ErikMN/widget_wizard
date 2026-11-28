@@ -10,41 +10,10 @@ import { createH264QuantizationCheck, H264_CLOCK_RATE } from './h264Timing';
 import { createH264HrdClock } from './h264HrdTiming';
 import { h264ReorderLimit } from './h264ReorderLimit';
 import { readH264TimingSei } from './h264Sei';
+import { timedSample, type H264TimedSample, type PendingSample } from './h264TimedSample';
+import { createH264VariableTimeline } from './h264VariableTiming';
 
-export interface H264TimedSample {
-  readonly unit: H264AccessUnit;
-  /* All times are in 90 kHz ticks on the presentation clock's timeline. */
-  readonly presentationTimestamp: number;
-  readonly decodeTimestamp: number;
-  readonly duration: number;
-  readonly compositionOffset: number;
-}
-
-interface PendingSample {
-  readonly unit: H264AccessUnit;
-  readonly presentationTimestamp: number;
-}
-
-const timedSample = (
-  sample: PendingSample,
-  decodeTimestamp: number,
-  duration: number
-): H264TimedSample => {
-  const compositionOffset = sample.presentationTimestamp - decodeTimestamp;
-  /* MP4 version zero trun stores durations and offsets as unsigned 32-bit values. */
-  if (
-    !Number.isSafeInteger(decodeTimestamp) ||
-    !Number.isSafeInteger(compositionOffset) ||
-    compositionOffset > 0xffffffff ||
-    !Number.isInteger(duration) ||
-    duration < 1 || duration > 0xffffffff ||
-    !Number.isSafeInteger(decodeTimestamp + duration) ||
-    !Number.isSafeInteger(sample.presentationTimestamp + duration)
-  ) {
-    throw new Error('Invalid H.264 sample timing');
-  }
-  return { ...sample, decodeTimestamp, duration, compositionOffset };
-};
+export type { H264TimedSample } from './h264TimedSample';
 
 /* BigInt division truncates towards zero. Negative decode times need floor. */
 const floorDivide = (numerator: bigint, denominator: bigint): bigint => {
@@ -58,7 +27,8 @@ const floorDivide = (numerator: bigint, denominator: bigint): bigint => {
  * Start with an IDR. Use the extended RTP clock for presentationTimestamp.
  * A rejected sample closes the timeline and discards pending data.
  * On loss, source change or configuration change, create another timeline.
- * Do not extend a pending sample across loss.
+ * Do not extend a pending sample across loss. Each call returns zero
+ * or more timed samples in decoding order.
  */
 export const createH264SampleTimeline = (configuration: H264Configuration) => {
   const sps = configuration.sps.info;
@@ -76,19 +46,17 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     throw new Error('Unsupported H.264 picture timing');
   }
 
-  /* Without HRD, possible picture reordering requires a fixed cadence.
-   * A progressive frame spans two VUI clock ticks (Annex E, Table E-6).
+  /* A progressive frame spans two VUI clock ticks at fixed cadence
+   * (Annex E, Table E-6). Without that cadence, determine presentation
+   * intervals from the RTP clock using bounded lookahead.
    */
   let cadence: {
     numerator: bigint;
     denominator: bigint;
     checkError: (error: bigint) => boolean;
   } | undefined;
-  if (!hrdClock && reorder !== undefined && reorder > 0) {
-    const timing = vui?.timing;
-    if (!timing?.fixedFrameRate) {
-      throw new Error('H.264 reordered pictures require fixed frame timing');
-    }
+  const timing = vui?.timing;
+  if (!hrdClock && reorder !== undefined && reorder > 0 && timing?.fixedFrameRate) {
     const numerator = BigInt(timing.numUnitsInTick) * BigInt(2 * H264_CLOCK_RATE);
     const denominator = BigInt(timing.timeScale);
     if (numerator < denominator || denominator <= 0n) {
@@ -96,6 +64,9 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     }
     cadence = { numerator, denominator, checkError: createH264QuantizationCheck(denominator) };
   }
+
+  const variable = !hrdClock && !cadence && reorder !== undefined && reorder > 0
+    ? createH264VariableTimeline(reorder) : undefined;
 
   let source: number | undefined;
   let anchor = 0;
@@ -108,7 +79,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   const pushSample = (
     unit: H264AccessUnit,
     presentationTimestamp: number
-  ): H264TimedSample | undefined => {
+  ): H264TimedSample[] => {
     if (
       unit.configuration.sps !== configuration.sps ||
       unit.configuration.pps !== configuration.pps ||
@@ -140,6 +111,9 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       }
     }
     const sample = { unit, presentationTimestamp };
+    if (variable) {
+      return variable.push(sample);
+    }
 
     if (!cadence) {
       /* A known output order also applies when HRD supplies decode times. */
@@ -156,7 +130,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
         decodeTimestamp - pending.decodeTimestamp
       );
       pending = { ...sample, decodeTimestamp };
-      return result;
+      return result ? [result] : [];
     }
 
     /* The fixed cadence path requires a known reordering bound. */
@@ -197,19 +171,20 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       nextPresentationIndex++;
     }
     decodeIndex++;
-    return result;
+    return [result];
   };
 
   const close = () => {
     closed = true;
     pending = undefined;
     waiting.clear();
+    variable?.clear();
   };
 
   const push = (
     unit: H264AccessUnit,
     presentationTimestamp: number
-  ): H264TimedSample | undefined => {
+  ): H264TimedSample[] => {
     if (closed) {
       throw new Error('H.264 sample timeline is closed');
     }
@@ -224,21 +199,25 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   /* Only call at a clean end. Without a known final duration, the last
    * pending sample cannot be timed. An interrupted run is discarded.
    */
-  const finish = (lastDuration?: number): H264TimedSample | undefined => {
+  const finish = (lastDuration?: number): H264TimedSample[] => {
     if (closed) {
-      return undefined;
+      return [];
     }
-    const incomplete = cadence !== undefined && waiting.size !== 0;
-    const last = pending;
-    close();
-    if (incomplete) {
-      throw new Error('Incomplete H.264 presentation sequence');
+    try {
+      if (variable) {
+        return variable.finish(lastDuration);
+      }
+      if (cadence && waiting.size !== 0) {
+        throw new Error('Incomplete H.264 presentation sequence');
+      }
+      if (pending && lastDuration !== undefined) {
+        return [timedSample(pending, pending.decodeTimestamp, lastDuration)];
+      }
+      return [];
+    } finally {
+      close();
     }
-    if (last && lastDuration !== undefined) {
-      return timedSample(last, last.decodeTimestamp, lastDuration);
-    }
-    return undefined;
   };
 
-  return { push, finish };
+  return { push, finish, abort: close };
 };
