@@ -8,6 +8,7 @@ let createH264PresentationClock;
 let parseH264Format;
 let createH264ParameterSetStore;
 let h264ReorderLimit;
+let createH264TrackTimeline;
 
 before(async () => {
   server = await createServer({
@@ -17,6 +18,7 @@ before(async () => {
   const base = '/src/components/player/native/rtsp/h264';
   ({ createH264SampleTimeline } = await server.ssrLoadModule(base + '/h264SampleTiming.ts'));
   ({ h264ReorderLimit } = await server.ssrLoadModule(base + '/h264ReorderLimit.ts'));
+  ({ createH264TrackTimeline } = await server.ssrLoadModule(base + '/h264TrackTiming.ts'));
   ({ createH264PresentationClock } = await server.ssrLoadModule(base + '/h264Timing.ts'));
   ({ parseH264Format } = await server.ssrLoadModule(base + '/h264Format.ts'));
   ({ createH264ParameterSetStore } = await server.ssrLoadModule(base + '/h264Configuration.ts'));
@@ -937,4 +939,80 @@ test('prefers a known final duration and does not infer one after abort', () => 
   interrupted.push(idr(config, 0), 0);
   interrupted.abort();
   assert.deepEqual(interrupted.finish(), []);
+});
+
+test('preserves PTS and prevents decode overlap when a run has a larger decode lead', () => {
+  const firstConfig = configuration(0);
+  const nextConfig = configuration(2, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
+  const timeline = createH264TrackTimeline();
+  const anchor = 0xfffffff0;
+  timeline.push(idr(firstConfig, anchor));
+  const [first] = timeline.push(unit(firstConfig, (anchor + 3600) >>> 0));
+  assert.deepEqual(times(first), [0, 0, 3600, 0]);
+  assert.equal(first.startsRun, true);
+
+  /* The new run would start decoding at -3600 without a track shift.
+   * Keep its PTS at 3600 and place its first decode time at 3600.
+   */
+  const output = [
+    ...timeline.push(idr(nextConfig, (anchor + 3600) >>> 0)),
+    ...timeline.push(unit(nextConfig, (anchor + 10800) >>> 0)),
+    ...timeline.push(unit(nextConfig, (anchor + 7200) >>> 0))
+  ];
+  assert.deepEqual(output.map(times), [
+    [3600, 3600, 3600, 0],
+    [10800, 7200, 3600, 3600],
+    [7200, 10800, 3600, -3600]
+  ]);
+  assert.deepEqual(output.map((sample) => sample.startsRun), [true, false, false]);
+  assert.deepEqual(timeline.finish(), []);
+});
+
+test('preserves a real forward gap between track timing runs', () => {
+  const config = configuration(0);
+  const timeline = createH264TrackTimeline();
+  timeline.push(idr(config, 0));
+  timeline.push(unit(config, 3600));
+  timeline.abortRun();
+  assert.deepEqual(timeline.push(idr(config, 90000)), []);
+  const [next] = timeline.push(unit(config, 93600));
+  assert.deepEqual(times(next), [90000, 90000, 3600, 0]);
+  assert.equal(next.startsRun, true);
+});
+
+test('rejects overlapping presentation runs and recovers at a later IDR', () => {
+  const config = configuration(0);
+  const timeline = createH264TrackTimeline();
+  timeline.push(idr(config, 0));
+  timeline.push(unit(config, 3600));
+  assert.throws(() => timeline.push(idr(config, 1000)), /overlaps a preceding run/);
+  assert.throws(() => timeline.push(unit(config, 7200)), /start with an IDR/);
+  timeline.push(idr(config, 9000));
+  const [next] = timeline.push(unit(config, 12600));
+  assert.deepEqual(times(next), [9000, 9000, 3600, 0]);
+  assert.equal(next.startsRun, true);
+});
+
+test('requires a new media timeline when the RTP source changes', () => {
+  const config = configuration(0);
+  const timeline = createH264TrackTimeline();
+  timeline.push(idr(config, 0));
+  assert.throws(() => timeline.push({ ...idr(config, 0), ssrc: 2 }), /source change/);
+  assert.deepEqual(timeline.finish(3600), []);
+  assert.throws(() => timeline.push(idr(config, 0)), /closed/);
+});
+
+test('aborts pending timing after an error and marks the next IDR as a new run', () => {
+  const config = configuration(0);
+  const timeline = createH264TrackTimeline();
+  timeline.push(idr(config, 0));
+  timeline.push(unit(config, 3600));
+  assert.throws(() => timeline.push(unit(config, 3000)), /sample timing/);
+  /* The assembler did not observe this timing error. */
+  timeline.push(unit(config, 9000, { isIdr: true }));
+  const [sample] = timeline.finish(3600);
+  assert.deepEqual(times(sample), [9000, 9000, 3600, 0]);
+  assert.equal(sample.startsRun, true);
+  assert.equal(sample.unit.discontinuity, false);
+  assert.throws(() => timeline.push(idr(config, 0)), /closed/);
 });
