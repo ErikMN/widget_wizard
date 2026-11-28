@@ -234,6 +234,8 @@ marker. At a caller-confirmed clean end, the assembler's `finish`
 drains the depacketizer and then the pending picture, even without a
 final marker. It returns undefined for a damaged tail rather than
 claiming a clean end; the sample timeline must then be aborted.
+For an RTCP goodbye, use `finish(true)` to require an undamaged
+end-of-stream NAL (type 11). End of sequence alone is not sufficient.
 Call `abort` on loss of the transport, user stop or a failed session.
 An RTP marker or RTCP goodbye alone cannot establish completeness.
 The caller must determine whether completion is clean.
