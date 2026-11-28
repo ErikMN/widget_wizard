@@ -165,6 +165,20 @@ offsets remains necessary.
 
 See [Media Source Extensions](https://www.w3.org/TR/media-source-2/).
 
+`rtsp/h264/h264VideoStream.ts` connects the RTSP session, access unit
+assembler, track timeline, AVC muxer and sink for video-only playback.
+It selects H.264 at 90 kHz with a supported packetization mode.
+A source change ends playback rather than combining independent clocks.
+Recoverable timing errors discard the affected run and wait for another
+IDR without reconnecting. Playback must advance within 30 seconds.
+RTCP goodbye drains final timing only after an undamaged end-of-stream
+NAL; otherwise pending pictures are discarded. Known durations are
+used at completion, without inventing a final interval.
+`RtpH264Video.tsx` owns the video element and reports intrinsic
+dimensions on playback and resize. The legacy route remains active
+until audio, recording controls, statistics and interoperability
+have been addressed.
+
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
 [MP4 helpers](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3/streams/src/components/mp4muxer/helpers).
