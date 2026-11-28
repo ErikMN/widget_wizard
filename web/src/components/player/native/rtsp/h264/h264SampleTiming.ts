@@ -8,6 +8,7 @@ import type { H264AccessUnit } from './h264AccessUnit';
 import type { H264Configuration } from './h264Configuration';
 import { H264_CLOCK_RATE } from './h264Timing';
 import { createH264HrdClock } from './h264HrdTiming';
+import { h264ReorderLimit } from './h264ReorderLimit';
 
 export interface H264TimedSample {
   readonly unit: H264AccessUnit;
@@ -59,17 +60,18 @@ const floorDivide = (numerator: bigint, denominator: bigint): bigint => {
  * Do not extend a pending sample across loss.
  */
 export const createH264SampleTimeline = (configuration: H264Configuration) => {
-  const { frameMbsOnly, vui } = configuration.sps.info;
-  const reorder = vui?.maxNumReorderFrames;
+  const sps = configuration.sps.info;
+  const { frameMbsOnly, vui } = sps;
   if (!frameMbsOnly) {
     throw new Error('Unsupported H.264 picture timing');
   }
   const hrdClock = vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
+  const reorder = hrdClock ? undefined : h264ReorderLimit(sps);
   if (!hrdClock && (vui?.picStructPresent || reorder === undefined)) {
     throw new Error('Unsupported H.264 picture timing');
   }
 
-  /* Without HRD, reordered pictures require an explicit fixed cadence.
+  /* Without HRD, a nonzero reorder bound requires a fixed cadence.
    * A progressive frame without pic_struct spans two VUI clock ticks.
    */
   let cadence: { numerator: bigint; denominator: bigint } | undefined;
@@ -131,7 +133,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       return result;
     }
 
-    /* The fixed cadence path requires an explicit reordering bound. */
+    /* The fixed cadence path requires a known reordering bound. */
     if (reorder === undefined) {
       throw new Error('Missing H.264 reordering bound');
     }
