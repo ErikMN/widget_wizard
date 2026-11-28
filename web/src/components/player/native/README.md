@@ -161,6 +161,11 @@ track extensions and codec names. Rates above 65535 Hz cannot fit this
 version of the audio sample entry and are rejected.
 ISO/IEC 14496-1 defines the descriptor syntax.
 
+`mp4/aacMediaSegment.ts` writes one AAC access unit per movie fragment.
+The decode time uses audio clock ticks and equals the presentation time.
+The caller provides the decode time relative to the common media origin.
+`mp4/mp4SampleFragment.ts` supplies the shared fragment box layout.
+
 `mp4/avcMediaSegment.ts` writes one timed picture per movie fragment.
 It uses a 64-bit decode time relative to an explicit common media origin,
 with a signed composition offset when necessary. Each track run carries
