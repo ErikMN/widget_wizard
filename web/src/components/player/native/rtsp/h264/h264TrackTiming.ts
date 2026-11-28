@@ -17,9 +17,19 @@ export interface H264TrackSample extends H264TimedSample {
   readonly startsRun: boolean;
 }
 
+/* A malformed or inconsistent picture can be recovered at a later IDR.
+ * Unsupported configurations and independent clocks are session errors.
+ */
+export class H264TimingError extends Error {
+  constructor(error: unknown) {
+    super(error instanceof Error ? error.message : 'H.264 picture timing failed', { cause: error });
+  }
+}
+
 interface TimingRun {
   readonly timeline: ReturnType<typeof createH264SampleTimeline>;
   readonly presentationFloor?: number;
+  readonly usesHrd: boolean;
   decodeShift?: bigint;
 }
 
@@ -32,7 +42,7 @@ export const createH264TrackTimeline = () => {
   let source: number | undefined;
   let run: TimingRun | undefined;
   let decodeEnd: number | undefined;
-  let presentationEnd: number | undefined;
+  let presentationFloor: number | undefined;
   let closed = false;
 
   const abortRun = () => {
@@ -48,7 +58,7 @@ export const createH264TrackTimeline = () => {
   const mapSamples = (current: TimingRun, samples: readonly H264TimedSample[]): H264TrackSample[] => {
     /* Commit boundaries only after the whole returned batch is valid. */
     let nextDecodeEnd = decodeEnd;
-    let nextPresentationEnd = presentationEnd;
+    let nextPresentationFloor = presentationFloor;
     let shift = current.decodeShift;
     const output: H264TrackSample[] = [];
     for (const sample of samples) {
@@ -75,14 +85,18 @@ export const createH264TrackTimeline = () => {
         throw new Error('Inconsistent H.264 track decode time');
       }
       nextDecodeEnd = timestamp + result.duration;
-      const end = result.presentationTimestamp + result.duration;
-      nextPresentationEnd = nextPresentationEnd === undefined
-        ? end : Math.max(nextPresentationEnd, end);
+      /* HRD duration measures the next decode interval, not the
+       * display interval. Only its presentation timestamp is known
+       * here. Require the following run to start strictly after it.
+       */
+      const floor = result.presentationTimestamp + (current.usesHrd ? 1 : result.duration);
+      nextPresentationFloor = nextPresentationFloor === undefined
+        ? floor : Math.max(nextPresentationFloor, floor);
       output.push({ ...result, startsRun });
     }
     current.decodeShift = shift;
     decodeEnd = nextDecodeEnd;
-    presentationEnd = nextPresentationEnd;
+    presentationFloor = nextPresentationFloor;
     return output;
   };
 
@@ -103,16 +117,22 @@ export const createH264TrackTimeline = () => {
         if (!unit.isIdr) {
           throw new Error('H.264 timing run must start with an IDR');
         }
+        const vui = unit.configuration.sps.info.vui;
         run = {
           timeline: createH264SampleTimeline(unit.configuration),
-          presentationFloor: presentationEnd
+          presentationFloor,
+          usesHrd: Boolean(vui?.nalHrd || vui?.vclHrd)
         };
       }
       const pts = clock(unit);
-      if (run.presentationFloor !== undefined && pts < run.presentationFloor) {
-        throw new Error('H.264 presentation time overlaps a preceding run');
+      try {
+        if (run.presentationFloor !== undefined && pts < run.presentationFloor) {
+          throw new Error('H.264 presentation time overlaps a preceding run');
+        }
+        return mapSamples(run, run.timeline.push(unit, pts));
+      } catch (error) {
+        throw new H264TimingError(error);
       }
-      return mapSamples(run, run.timeline.push(unit, pts));
     } catch (error) {
       abortRun();
       throw error;

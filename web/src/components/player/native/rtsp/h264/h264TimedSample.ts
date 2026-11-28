@@ -6,6 +6,7 @@ export interface H264TimedSample {
   /* All times are in 90 kHz ticks on the presentation clock's timeline. */
   readonly presentationTimestamp: number;
   readonly decodeTimestamp: number;
+  /* MP4 decode duration; not necessarily a display interval with HRD. */
   readonly duration: number;
   readonly compositionOffset: number;
 }
