@@ -26,8 +26,8 @@ after(async () => {
   await server?.close();
 });
 
-/* Use a real progressive SPS and PPS. Override timing metadata only when
- * exercising a declared fixed cadence or unsupported configuration.
+/* Use real progressive SPS and PPS bytes. Synthetic timing cases use
+ * POC type 0 unless the test explicitly selects another picture order mode.
  */
 const configuration = (reorder = 0, timing, options = {}) => {
   const format = parseH264Format(
@@ -40,6 +40,7 @@ const configuration = (reorder = 0, timing, options = {}) => {
       ...config.sps,
       info: {
         ...config.sps.info,
+        picOrderCntType: 0,
         ...options,
         vui: { ...config.sps.info.vui, maxNumReorderFrames: reorder, timing, ...options.vui }
       }
@@ -525,4 +526,110 @@ test('rejects reference frames when Annex E infers zero decoded picture bufferin
     assert.throws(() => createH264SampleTimeline(config), /decoded picture buffer/);
     assert.throws(() => h264ReorderLimit({ ...config.sps.info, vui: undefined }), /decoded picture buffer/);
   }
+});
+
+test('uses RTP intervals for POC type 2 without a declared fixed cadence', () => {
+  for (const vui of [
+    { maxNumReorderFrames: 2 },
+    { maxNumReorderFrames: undefined }
+  ]) {
+    const config = configuration(0, undefined, { picOrderCntType: 2, vui });
+    assert.ok(h264ReorderLimit(config.sps.info) > 0);
+    const timeline = createH264SampleTimeline(config);
+    const clock = createH264PresentationClock();
+    const input = [idr(config, 0xfffffff0), unit(config, 2984), unit(config, 11984)];
+    assert.equal(timeline.push(input[0], clock(input[0])), undefined);
+    const first = timeline.push(input[1], clock(input[1]));
+    assert.equal(first.unit, input[0]);
+    assert.deepEqual(times(first), [0, 0, 3000, 0]);
+    assert.deepEqual(times(timeline.push(input[2], clock(input[2]))), [3000, 3000, 9000, 0]);
+    assert.deepEqual(times(timeline.finish(4500)), [12000, 12000, 4500, 0]);
+  }
+});
+
+test('uses POC type 2 when the SPS has no VUI', () => {
+  const original = configuration(0, undefined, { picOrderCntType: 2 });
+  const config = {
+    ...original,
+    sps: { ...original.sps, info: { ...original.sps.info, vui: undefined } }
+  };
+  const timeline = createH264SampleTimeline(config);
+  assert.equal(timeline.push(idr(config, 0), 0), undefined);
+  assert.deepEqual(times(timeline.push(unit(config, 9000), 9000)), [0, 0, 9000, 0]);
+  assert.equal(timeline.finish(), undefined);
+});
+
+test('rejects non-increasing POC type 2 timestamps and discards pending data', () => {
+  const config = configuration(2, undefined, { picOrderCntType: 2 });
+  for (const pts of [0, -1]) {
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(idr(config, 0), 0);
+    assert.throws(() => timeline.push(unit(config, pts), pts), /Invalid H.264 sample timing/);
+    assert.equal(timeline.finish(3600), undefined);
+    assert.throws(() => timeline.push(unit(config, 3600), 3600), /closed/);
+  }
+});
+
+test('retains HRD timing when POC type 2 guarantees output order', () => {
+  const original = hrdConfiguration();
+  const config = {
+    ...original,
+    sps: { ...original.sps, info: { ...original.sps.info, picOrderCntType: 2 } }
+  };
+  const timeline = createH264SampleTimeline(config);
+  assert.equal(timeline.push(hrdPicture(config, 0, 0, 2, { first: true }), 0), undefined);
+  assert.deepEqual(times(timeline.push(hrdPicture(config, 3600, 2, 2), 3600)), [
+    0, -3600, 3600, 3600
+  ]);
+});
+
+test('times the real Baseline SPS with POC type 2 without modifying its metadata', () => {
+  const format = parseH264Format(
+    'sprop-parameter-sets=Z0LACtolsBEAAAMAAQAAAwAUjxImoA==,aM4PyA=='
+  );
+  const config = createH264ParameterSetStore(format).resolve(0);
+  assert.equal(config.sps.info.picOrderCntType, 2);
+  const timeline = createH264SampleTimeline(config);
+  assert.equal(timeline.push(idr(config, 0), 0), undefined);
+  assert.deepEqual(times(timeline.push(unit(config, 3000), 3000)), [0, 0, 3000, 0]);
+  assert.deepEqual(times(timeline.push(unit(config, 12000), 12000)), [3000, 3000, 9000, 0]);
+});
+
+test('keeps inferred DPB validation for POC type 2', () => {
+  const config = configuration(0, undefined, {
+    picOrderCntType: 2, levelIdc: 10,
+    codedWidth: 1920, codedHeight: 1088,
+    vui: { maxNumReorderFrames: undefined }
+  });
+  assert.throws(() => createH264SampleTimeline(config), /decoded picture buffer/);
+});
+
+test('rejects HRD presentation order inconsistent with POC type 2', () => {
+  const config = hrdConfiguration({ vui: { maxNumReorderFrames: 2 } });
+  const poc2 = {
+    ...config,
+    sps: { ...config.sps, info: { ...config.sps.info, picOrderCntType: 2 } }
+  };
+  /* CPB removal advances by two ticks in both cases. Reducing the
+   * output delay can still produce equal or backwards RTP timestamps.
+   */
+  for (const [pts, outputDelay] of [[7200, 4], [3600, 2]]) {
+    const timeline = createH264SampleTimeline(poc2);
+    timeline.push(hrdPicture(poc2, 0, 0, 4, { first: true }), 0);
+    assert.deepEqual(times(timeline.push(hrdPicture(poc2, 7200, 2, 6), 7200)), [
+      0, -7200, 3600, 7200
+    ]);
+    const picture = hrdPicture(poc2, pts, 4, outputDelay);
+    assert.throws(() => timeline.push(picture, pts), /non-increasing presentation timestamp/);
+    assert.equal(timeline.finish(3600), undefined);
+    assert.throws(() => timeline.push(picture, pts), /closed/);
+  }
+
+  /* POC type 0 can legitimately decode a later picture before a B picture. */
+  const reordered = createH264SampleTimeline(config);
+  reordered.push(hrdPicture(config, 0, 0, 4, { first: true }), 0);
+  reordered.push(hrdPicture(config, 7200, 2, 6), 7200);
+  assert.deepEqual(times(reordered.push(hrdPicture(config, 3600, 4, 2), 3600)), [
+    7200, -3600, 3600, 10800
+  ]);
 });
