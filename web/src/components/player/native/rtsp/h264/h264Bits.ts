@@ -100,6 +100,18 @@ const syntaxBitLength = (data: Uint8Array): number => {
   return data.length * 8 - trailing;
 };
 
+/* SEI messages are byte aligned and end with rbsp_trailing_bits. */
+export const readSeiRbsp = (nal: Uint8Array): Uint8Array => {
+  if (nal.length < 3 || nal[0] !== 6) {
+    throw new Error('Invalid H.264 SEI NAL unit');
+  }
+  const { data } = readRbsp(nal, nal.length - 1);
+  if (data[data.length - 1] !== 0x80) {
+    throw new Error('Invalid H.264 SEI trailing bits');
+  }
+  return data.subarray(0, data.length - 1);
+};
+
 /* Parameter sets must fit in the 16-bit lengths used by AVC configuration. */
 export const readParameterSet = (nal: Uint8Array, type: 7 | 8): H264BitReader => {
   if (

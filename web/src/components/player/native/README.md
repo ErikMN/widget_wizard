@@ -286,9 +286,21 @@ A rejected sample closes the timeline and discards pending data. Create
 a new timeline at each discontinuity rather than timing samples across
 the loss. Fields, multiple display events, variable-rate reordered video
 and streams with no explicit reordering bound are not supported here.
-Picture timing SEI and inferred profile defaults remain to be implemented,
-followed by MP4 generation and browser integration. Optional PPS extensions
-and the remaining slice syntax are not interpreted.
+`h264Sei.ts` reads buffering period and picture timing messages from an
+assembled access unit using its selected SPS (H.264 Annex D). It retains
+initial buffer delays in 90 kHz ticks, removal and output delays in VUI
+clock ticks, and picture structure. A buffering period must be the first
+SEI message. Timing messages require the corresponding SPS signalling.
+Unrelated messages are skipped by payload length. Clock timestamp fields
+are read but not used for media timing. Nested SEI and reserved payload
+extensions are not supported. Missing messages are reported as absent,
+even when required by the SPS; the timing consumer must handle loss.
+Full HRD buffer conformance and clock timestamp semantics are not checked.
+
+Using these SEI values to construct decode times and supporting inferred
+profile defaults remain separate work, followed by MP4 generation and
+browser integration. Optional PPS extensions and the remaining slice
+syntax are not interpreted.
 
 Multiple selected tracks require session-wide control. RTSP command
 authentication, separate sessions for individual tracks and general RTSP
