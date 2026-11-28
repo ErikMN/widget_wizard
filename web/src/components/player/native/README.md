@@ -295,7 +295,9 @@ a known reordering bound. Inferred DPB limits are still checked when
 available. For non-reordered playback without HRD, decode and
 presentation times are equal.
 The next picture determines the preceding sample's duration. At a clean
-end, the caller must supply the final duration or omit the untimed sample.
+end, use a supplied final duration or the declared fixed frame interval,
+rounded to the nearest RTP tick, if every received timestamp agrees
+with that cadence. If neither is known, omit the untimed sample.
 For reordered pictures with a declared fixed frame cadence, decode
 times are spaced at this cadence with a lead equal to the reordering
 bound. Fractional frame intervals are rounded
@@ -378,8 +380,8 @@ quantization check. The original RTP PTS remains authoritative.
 
 This is not a full HRD simulation; initial buffer arrival delays do
 not establish the RTP timeline. Field and repeated picture structures
-remain unsupported. A final pending sample requires a known duration,
-as in the non-reordered path.
+remain unsupported. The final HRD sample requires a supplied decode
+duration; the next actual CPB removal time cannot be inferred.
 
 Streams without a known reordering bound or usable HRD timing remain
 unsupported. MP4 generation and browser integration are outstanding. Optional PPS
