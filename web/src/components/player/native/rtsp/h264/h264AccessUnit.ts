@@ -66,6 +66,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
   let pending: PendingPicture | undefined;
   let activeConfiguration: H264Configuration | undefined;
   let interrupted = false;
+  let endOfStream = false;
   let closed = false;
 
   const reset = () => {
@@ -77,6 +78,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
   const discard = () => {
     reset();
     interrupted = true;
+    endOfStream = false;
   };
 
   const finishPicture = (output: H264AccessUnit[], ssrc: number) => {
@@ -124,6 +126,9 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
         const type = nal[0] & 0x1f;
         const timestamp = batch.timestamp;
         try {
+          if (type !== 11) {
+            endOfStream = false;
+          }
           if (type >= 6 && type <= 9) {
             /* SEI, SPS, PPS and AUD after VCL belong to the next picture. */
             if (pending?.header) {
@@ -166,6 +171,9 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
             pending.hasMacroblockZero ||= header.firstMbInSlice === 0;
             appendNal(pending, nal);
           } else if (type === 10 || type === 11) {
+            if (nal.length !== 1 || nal[0] !== type) {
+              throw new Error('Invalid H.264 end marker');
+            }
             if (pending?.header && pending.timestamp === timestamp) {
               appendNal(pending, nal);
               finishPicture(output, batch.ssrc);
@@ -173,6 +181,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
               discard();
             }
             reset();
+            endOfStream = type === 11 && !interrupted;
           } else if (type === 12 && pending?.header && pending.timestamp === timestamp) {
             appendNal(pending, nal);
           } else {
@@ -214,9 +223,10 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
 
   /* The caller must know that the transport ended cleanly. No marker
    * or RTCP goodbye alone proves that the final picture is complete.
-   * Undefined reports a damaged tail; the sample timeline must abort.
+   * For a transport goodbye, require an explicit end-of-stream NAL
+   * as well. Undefined reports a damaged or unconfirmed tail.
    */
-  const finish = (): H264AccessUnit[] | undefined => {
+  const finish = (requireEndOfStream = false): H264AccessUnit[] | undefined => {
     if (closed) {
       return undefined;
     }
@@ -229,7 +239,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
       if (source !== undefined) {
         finishPicture(output, source);
       }
-      return interrupted ? undefined : output;
+      return interrupted || (requireEndOfStream && !endOfStream) ? undefined : output;
     } finally {
       abort();
     }

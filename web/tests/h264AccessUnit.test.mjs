@@ -653,3 +653,27 @@ test('aborts retained pictures and distinguishes explicit stream end from interr
   assert.equal(complete.push(packet(stap(...idr, bytes(11)), { marker: false })).length, 1);
   assert.deepEqual(complete.finish(), []);
 });
+
+test('requires an undamaged end-of-stream NAL to confirm goodbye completion', () => {
+  const [idr] = fixture;
+  const format = parseH264Format('packetization-mode=1');
+  for (const type of [10, 11]) {
+    const stream = createH264AccessUnitAssembler(96, format);
+    stream.push(packet(stap(...idr, bytes(type))));
+    assert.deepEqual(stream.finish(true), type === 11 ? [] : undefined);
+  }
+  const split = createH264AccessUnitAssembler(96, format);
+  split.push(packet(stap(...idr, bytes(10))));
+  split.push(packet(bytes(11), { sequence: 2 }));
+  assert.deepEqual(split.finish(true), []);
+
+  for (const tail of [bytes(11, 0x80), bytes(11)]) {
+    const damaged = createH264AccessUnitAssembler(96, format);
+    damaged.push(packet(stap(...idr)));
+    damaged.push(packet(tail, { sequence: tail.length === 1 ? 3 : 2 }));
+    assert.equal(damaged.finish(true), undefined);
+  }
+  const missing = createH264AccessUnitAssembler(96, format);
+  missing.push(packet(stap(...idr)));
+  assert.equal(missing.finish(true), undefined);
+});
