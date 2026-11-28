@@ -1,8 +1,8 @@
 /* H.264 HRD decode timing
  *
  * Annex C relates picture output time to CPB removal time through the
- * DPB output delay. Anchor this interval to the RTP presentation clock.
- * This does not simulate CPB arrival times or low-delay underflow.
+ * DPB output delay (equation C-12). Anchor this interval to the RTP
+ * presentation clock. This does not simulate CPB arrival times.
  */
 import type { H264AccessUnit } from './h264AccessUnit';
 import { readH264TimingSei } from './h264Sei';
@@ -19,13 +19,14 @@ interface PreviousPicture {
 
 /* One clock per uninterrupted sample timeline. The first picture anchors
  * the clock even if reception began after a buffering period message.
- * Subsequent removal intervals must fit within one counter cycle.
+ * Without low-delay operation, removal intervals must fit within one
+ * counter cycle.
  * Discard the clock after an error, together with its sample timeline.
  */
 export const createH264HrdClock = (vui: H264Vui) => {
   const hrd = vui.nalHrd ?? vui.vclHrd;
   const timing = vui.timing;
-  if (!hrd || !timing || vui.lowDelayHrd !== false) {
+  if (!hrd || !timing || vui.lowDelayHrd === undefined) {
     throw new Error('Unsupported H.264 HRD timing');
   }
   const numerator = BigInt(timing.numUnitsInTick) * BigInt(H264_CLOCK_RATE);
@@ -48,7 +49,12 @@ export const createH264HrdClock = (vui: H264Vui) => {
     }
     const removalDelay = BigInt(pictureTiming.cpbRemovalDelay);
     const outputDelay = BigInt(pictureTiming.dpbOutputDelay);
-    if (previous) {
+    /* Low-delay HRD permits actual removal later than nominal removal
+     * (Annex C.1.2, C-10 and C-11). The CPB counter describes nominal
+     * times, so it cannot check actual removal intervals in that mode.
+     * C-12 still relates actual removal to DPB output.
+     */
+    if (previous && !vui.lowDelayHrd) {
       /* A buffering period takes effect after its own picture. */
       const base = previous.bufferingPeriod ? 0n : previous.removalDelay;
       const ticks = (removalDelay - base + modulus) % modulus;
