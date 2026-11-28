@@ -267,7 +267,12 @@ derives durations from adjacent RTP timestamps, which is insufficient for
 reordered pictures.
 
 Without HRD, `h264SampleTiming.ts` constructs a decode schedule for
-progressive video without signalled picture structures.
+progressive video. When the SPS signals picture structures, every
+access unit must contain picture timing SEI with `pic_struct` equal to
+zero (a single progressive frame, H.264 Annex D.2.3 and Table D-1).
+Missing, malformed or unsupported structures close the timeline.
+A single frame retains the two-clock-tick cadence when fixed frame
+timing is declared (Annex E, Table E-6).
 `h264ReorderLimit.ts` uses the explicit SPS restriction when present.
 Otherwise it infers zero for the profiles and constraint flag specified
 in Annex E.2.1, or MaxDpbFrames from Annex A and the coded

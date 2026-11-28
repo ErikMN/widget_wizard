@@ -9,6 +9,7 @@ import type { H264Configuration } from './h264Configuration';
 import { H264_CLOCK_RATE } from './h264Timing';
 import { createH264HrdClock } from './h264HrdTiming';
 import { h264ReorderLimit } from './h264ReorderLimit';
+import { readH264TimingSei } from './h264Sei';
 
 export interface H264TimedSample {
   readonly unit: H264AccessUnit;
@@ -71,12 +72,12 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
    * order even when the decoded picture buffer allows reordering.
    */
   const reorder = sps.picOrderCntType === 2 ? 0 : reorderLimit;
-  if (!hrdClock && (vui?.picStructPresent || reorder === undefined)) {
+  if (!hrdClock && reorder === undefined) {
     throw new Error('Unsupported H.264 picture timing');
   }
 
   /* Without HRD, possible picture reordering requires a fixed cadence.
-   * A progressive frame without pic_struct spans two VUI clock ticks.
+   * A progressive frame spans two VUI clock ticks (Annex E, Table E-6).
    */
   let cadence: { numerator: bigint; denominator: bigint } | undefined;
   if (!hrdClock && reorder !== undefined && reorder > 0) {
@@ -120,6 +121,19 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       }
       source = unit.ssrc;
       anchor = presentationTimestamp;
+    }
+    /* Annex D.2.3 requires picture timing in every access unit when
+     * pic_struct is signalled. Only the single progressive frame is
+     * supported here. The HRD clock checks its own picture timing.
+     */
+    if (!hrdClock && vui?.picStructPresent) {
+      const { pictureTiming } = readH264TimingSei(unit);
+      if (pictureTiming?.picStruct === undefined) {
+        throw new Error('Missing H.264 picture structure');
+      }
+      if (pictureTiming.picStruct !== 0) {
+        throw new Error('Unsupported H.264 picture structure');
+      }
     }
     const sample = { unit, presentationTimestamp };
 
