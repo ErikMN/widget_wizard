@@ -33,7 +33,7 @@ after(async () => {
 
 const bytes = (...values) => Uint8Array.of(...values);
 const assembler = (mode = 1) => {
-  const push = createH264Depacketizer(96, mode);
+  const { push } = createH264Depacketizer(96, mode);
   return (input) => {
     const batches = push(input);
     assert.ok(batches.length <= 1);
@@ -172,7 +172,7 @@ test('discards the access unit containing a sequence gap even without a fragment
 });
 
 test('releases an unmarked batch when the timestamp changes', () => {
-  const push = createH264Depacketizer(96, 1);
+  const { push } = createH264Depacketizer(96, 1);
   push(packet(bytes(0x65, 1), { timestamp: 0 }));
   assert.deepEqual(push(packet(bytes(0x41, 1), { sequence: 2, marker: false })), []);
   const result = push(packet(bytes(0x65, 2), { sequence: 3, timestamp: 200 }));
@@ -385,7 +385,7 @@ const pictures = (withParameterSets = false) => {
   const parameterSets = withParameterSets
     ? ';sprop-parameter-sets=' + fixture[0].slice(1, 3).map((nal) => Buffer.from(nal).toString('base64')).join(',')
     : '';
-  return createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1' + parameterSets));
+  return createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1' + parameterSets)).push;
 };
 
 test('assembles a picture across early markers and emits only at a following boundary', () => {
@@ -490,7 +490,7 @@ test('does not emit a picture without macroblock zero or after an invalid slice'
 });
 
 test('does not release an unmarked batch across a sequence gap', () => {
-  const push = createH264Depacketizer(96, 1);
+  const { push } = createH264Depacketizer(96, 1);
   push(packet(bytes(0x65, 1), { marker: false }));
   assert.deepEqual(push(packet(bytes(0x41, 2), { sequence: 3, timestamp: 200 })), []);
   const [next] = push(packet(bytes(0x65, 3), { sequence: 4, timestamp: 300 }));
@@ -577,4 +577,79 @@ test('does not emit a damaged picture at an unmarked end of stream', () => {
   const push = pictures();
   assert.deepEqual(push(packet(stap(...idr), { marker: false })), []);
   assert.deepEqual(push(packet(bytes(11), { sequence: 3, marker: false })), []);
+});
+
+test('drains a caller-confirmed clean final batch without relying on a marker', () => {
+  const depacketizer = createH264Depacketizer(96, 1);
+  assert.deepEqual(depacketizer.push(packet(bytes(0x65, 1), { marker: false })), []);
+  const [batch] = depacketizer.finish();
+  assert.deepEqual(batch.nalUnits, [bytes(0x65, 1)]);
+  assert.equal(batch.discontinuity, true);
+  assert.equal(depacketizer.finish(), undefined);
+  assert.throws(() => depacketizer.push(packet(bytes(0x65, 2))), /closed/);
+});
+
+test('reports an incomplete depacketizer tail instead of a clean end', () => {
+  for (const marker of [false, true]) {
+    const depacketizer = createH264Depacketizer(96, 1);
+    depacketizer.push(packet(fu(0x65, 0x80, bytes(1)), { marker }));
+    assert.equal(depacketizer.finish(), undefined);
+  }
+  const damaged = createH264Depacketizer(96, 1);
+  damaged.push(packet(bytes(0x65, 1)));
+  damaged.push(packet(bytes(0x41, 2), { sequence: 3, timestamp: 200 }));
+  assert.equal(damaged.finish(), undefined);
+});
+
+test('drains complete final pictures with or without transport markers', () => {
+  const [idr, predicted] = fixture;
+  for (const marker of [false, true]) {
+    const stream = createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1'));
+    const output = [
+      ...stream.push(packet(stap(...idr), { marker })),
+      ...stream.push(packet(stap(...predicted), { sequence: 2, timestamp: 200, marker })),
+      ...stream.finish()
+    ];
+    assert.deepEqual(output.map((picture) => picture.nalUnits), [idr, predicted]);
+    assert.equal(output[0].discontinuity, true);
+    assert.equal(output[1].discontinuity, false);
+    assert.equal(stream.finish(), undefined);
+    assert.throws(() => stream.push(packet(stap(...idr))), /closed/);
+  }
+});
+
+test('does not flush a picture when the final RTP batch is damaged', () => {
+  const [idr, predicted] = fixture;
+  for (const tail of [
+    packet(fu(0x41, 0x80, bytes(1)), { sequence: 2, timestamp: 200, marker: false }),
+    packet(stap(...predicted), { sequence: 3, timestamp: 200, marker: true })
+  ]) {
+    const stream = createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1'));
+    stream.push(packet(stap(...idr)));
+    assert.deepEqual(stream.push(tail), []);
+    assert.equal(stream.finish(), undefined);
+  }
+});
+
+test('reports a picture with an incomplete start or prefix-only tail as interrupted', () => {
+  const [idr] = fixture;
+  for (const nals of [idr.slice(0, 3), [...idr.slice(0, 3), idr[4]]]) {
+    const stream = createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1'));
+    stream.push(packet(stap(...nals)));
+    assert.equal(stream.finish(), undefined);
+  }
+});
+
+test('aborts retained pictures and distinguishes explicit stream end from interruption', () => {
+  const [idr] = fixture;
+  const format = parseH264Format('packetization-mode=1');
+  const aborted = createH264AccessUnitAssembler(96, format);
+  aborted.push(packet(stap(...idr)));
+  aborted.abort();
+  assert.equal(aborted.finish(), undefined);
+  assert.throws(() => aborted.push(packet(stap(...idr))), /closed/);
+
+  const complete = createH264AccessUnitAssembler(96, format);
+  assert.equal(complete.push(packet(stap(...idr, bytes(11)), { marker: false })).length, 1);
+  assert.deepEqual(complete.finish(), []);
 });

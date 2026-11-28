@@ -156,6 +156,7 @@ export const createH264Depacketizer = (
   let lastSequence: number | undefined;
   let pending: PendingNalBatch | undefined;
   let discontinuity = true;
+  let closed = false;
 
   const finish = (output: H264NalBatch[], unit: PendingNalBatch, ssrc: number) => {
     if (unit.damaged || unit.fragment || !unit.nalUnits.length) {
@@ -171,7 +172,10 @@ export const createH264Depacketizer = (
     discontinuity = false;
   };
 
-  return (packet: RtpPacket): H264NalBatch[] => {
+  const push = (packet: RtpPacket): H264NalBatch[] => {
+    if (closed) {
+      throw new Error('H.264 depacketizer is closed');
+    }
     const output: H264NalBatch[] = [];
     if (packet.payloadType !== payloadType) {
       return output;
@@ -245,4 +249,27 @@ export const createH264Depacketizer = (
     }
     return output;
   };
+
+  const abort = () => {
+    closed = true;
+    pending = undefined;
+  };
+
+  /* Only a caller-confirmed clean end can release an unmarked batch.
+   * Undefined reports an incomplete or damaged tail, not a clean end.
+   */
+  const finishStream = (): H264NalBatch[] | undefined => {
+    if (closed) {
+      return undefined;
+    }
+    const output: H264NalBatch[] = [];
+    if (pending && source !== undefined) {
+      finish(output, pending, source);
+    }
+    const complete = source === undefined || !discontinuity;
+    abort();
+    return complete ? output : undefined;
+  };
+
+  return { push, finish: finishStream, abort };
 };
