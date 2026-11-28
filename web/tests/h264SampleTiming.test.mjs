@@ -893,3 +893,48 @@ test('bounds variable-rate storage by picture count and retained bytes', () => {
   assert.throws(() => bytes.push(unit(config, 3600, { nalUnits: [Uint8Array.of(1)] }), 3600), /storage limits/);
   assert.deepEqual(bytes.finish(3600), []);
 });
+
+test('uses declared non-reordered cadence for the final sample at a clean end', () => {
+  for (const timing of [
+    { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true },
+    { numUnitsInTick: 1001, timeScale: 48000, fixedFrameRate: true }
+  ]) {
+    const config = configuration(0, timing);
+    const timeline = createH264SampleTimeline(config);
+    const interval = 180000 * timing.numUnitsInTick / timing.timeScale;
+    const input = [0, Math.round(interval), Math.round(2 * interval)];
+    const output = input.flatMap((pts, index) => timeline.push(
+      index === 0 ? idr(config, pts) : unit(config, pts), pts
+    ));
+    output.push(...timeline.finish());
+    assert.equal(output.length, input.length);
+    assert.deepEqual(times(output.at(-1)), [
+      input[2], input[2], Math.round(interval), 0
+    ]);
+  }
+
+  const single = configuration(0, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
+  const timeline = createH264SampleTimeline(single);
+  timeline.push(idr(single, 0), 0);
+  assert.deepEqual(timeline.finish().map(times), [[0, 0, 3600, 0]]);
+});
+
+test('does not infer a final duration from an inconsistent declared cadence', () => {
+  const config = configuration(0, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
+  const timeline = createH264SampleTimeline(config);
+  timeline.push(idr(config, 0), 0);
+  assert.deepEqual(timeline.push(unit(config, 3000), 3000).map(times), [[0, 0, 3000, 0]]);
+  assert.deepEqual(timeline.push(unit(config, 6600), 6600).map(times), [[3000, 3000, 3600, 0]]);
+  assert.deepEqual(timeline.finish(), []);
+});
+
+test('prefers a known final duration and does not infer one after abort', () => {
+  const config = configuration(0, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true });
+  const clean = createH264SampleTimeline(config);
+  clean.push(idr(config, 0), 0);
+  assert.deepEqual(clean.finish(9000).map(times), [[0, 0, 9000, 0]]);
+  const interrupted = createH264SampleTimeline(config);
+  interrupted.push(idr(config, 0), 0);
+  interrupted.abort();
+  assert.deepEqual(interrupted.finish(), []);
+});
