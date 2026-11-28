@@ -131,6 +131,17 @@ its duration, size, random access flags and movie-relative data offset.
 NAL units have four-byte length prefixes; SPS and PPS are omitted from
 samples because the avc1 initialization segment contains the active sets.
 
+`mp4/avcMuxer.ts` emits initialization before the first IDR of each
+track timing run, including changes of active parameter sets. It chooses
+the media origin from the first sample's earliest timestamp and retains
+it and the fragment sequence across subsequent runs. Decode intervals
+must not overlap; gaps between runs remain intact. Later samples must
+not precede the origin. The caller needs a new muxer for a new session
+or seek.
+
+The muxer also reports the media timestamps of IDR pictures and
+identifies decoding-run boundaries for the buffer manager.
+
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
 [MP4 helpers](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3/streams/src/components/mp4muxer/helpers).
