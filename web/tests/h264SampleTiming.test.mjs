@@ -375,7 +375,7 @@ test('rejects missing or inconsistent HRD timing without releasing pending sampl
     assert.throws(() => timeline.push(picture, picture.timestamp), /closed/);
   }
   assert.throws(() => createH264SampleTimeline(hrdConfiguration({
-    vui: { lowDelayHrd: true }
+    vui: { lowDelayHrd: undefined }
   })), /Unsupported H.264 HRD timing/);
 });
 
@@ -728,5 +728,66 @@ test('accepts a single fractional clock phase in reordered fixed cadence', () =>
       assert.equal(timeline.push(picture, pts).presentationTimestamp, pts);
     }
     assert.equal(timeline.finish(), undefined);
+  }
+});
+
+test('uses actual HRD removal times when low-delay permits late removal', () => {
+  const config = hrdConfiguration({ vui: { lowDelayHrd: true } });
+  const timeline = createH264SampleTimeline(config);
+  /* Nominal removal intervals are two ticks. The actual removal of the
+   * second picture is late by two ticks, and the next picture is late
+   * by one tick. The fourth picture returns to the nominal schedule.
+   */
+  const input = [
+    hrdPicture(config, 0, 0, 2, { first: true, buffering: true }),
+    hrdPicture(config, 7200, 2, 2),
+    hrdPicture(config, 9000, 4, 2),
+    hrdPicture(config, 10800, 6, 2)
+  ];
+  assert.equal(timeline.push(input[0], 0), undefined);
+  assert.deepEqual(times(timeline.push(input[1], 7200)), [0, -3600, 7200, 3600]);
+  assert.deepEqual(times(timeline.push(input[2], 9000)), [7200, 3600, 1800, 3600]);
+  assert.deepEqual(times(timeline.push(input[3], 10800)), [9000, 5400, 1800, 3600]);
+  assert.deepEqual(times(timeline.finish(3600)), [10800, 7200, 3600, 3600]);
+
+  const normal = hrdConfiguration();
+  const strict = createH264SampleTimeline(normal);
+  strict.push(hrdPicture(normal, 0, 0, 2, { first: true }), 0);
+  assert.throws(() => strict.push(hrdPicture(normal, 7200, 2, 2), 7200), /Inconsistent H.264 HRD timing/);
+});
+
+test('preserves fractional RTP presentation timestamps with low-delay HRD', () => {
+  const config = hrdConfiguration({
+    timing: { numUnitsInTick: 1001, timeScale: 48000 },
+    vui: { lowDelayHrd: true, picStructPresent: true }
+  });
+  const timeline = createH264SampleTimeline(config);
+  const tick = 1876.875;
+  for (const [index, actual] of [0, 4, 5, 6, 8].entries()) {
+    const pts = Math.round(actual * tick);
+    const picture = hrdPicture(config, pts, index * 2, 1, {
+      first: index === 0, picStruct: 0
+    });
+    const sample = timeline.push(picture, pts);
+    if (sample) {
+      assert.equal(sample.compositionOffset, Math.round(tick));
+      assert.equal(sample.presentationTimestamp, sample.unit.timestamp);
+      assert.equal(sample.decodeTimestamp + sample.duration, pts - Math.round(tick));
+    }
+  }
+});
+
+test('rejects missing timing or non-increasing actual decode times with low-delay HRD', () => {
+  const config = hrdConfiguration({ vui: { lowDelayHrd: true } });
+  for (const picture of [
+    unit(config, 3600),
+    hrdPicture(config, 3600, 2, 2),
+    hrdPicture(config, 3600, 2, 3)
+  ]) {
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(hrdPicture(config, 0, 0, 0, { first: true }), 0);
+    assert.throws(() => timeline.push(picture, 3600), /H.264 HRD/);
+    assert.equal(timeline.finish(3600), undefined);
+    assert.throws(() => timeline.push(picture, 3600), /closed/);
   }
 });
