@@ -24,7 +24,13 @@ The format identifiers, media element types and request settings are defined
 in `types.ts`. The five original format identifiers remain compatible with
 saved settings; `MP4_AV1` is new.
 
-RTSP H.264 still uses the Axis playback area.
+RTSP H.264 still uses the Axis playback area by default.
+For physical-device testing, run `VITE_NATIVE_RTP_H264=1 yarn start`
+from the configured web development environment, or use
+`VITE_NATIVE_RTP_H264=1 yarn build` for a test deployment.
+Select RTP H.264 in the player. This opt-in uses native video only;
+audio, recording controls and metrics are not yet implemented.
+Unset the variable for normal playback and release builds.
 `legacyPlaybackProperties.ts` adapts its reports to the player's own
 `PlaybackProperties` type. The rest of the player does not access the
 Axis pipelines.

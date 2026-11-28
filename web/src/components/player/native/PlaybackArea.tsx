@@ -7,6 +7,7 @@ import {
 import { HttpImage } from './HttpImage';
 import { HttpMp4Video } from './HttpMp4Video';
 import { RtpJpegCanvas } from './RtpJpegCanvas';
+import { RtpH264Video } from './RtpH264Video';
 import { getStreamUrls } from './streamUrls';
 import { adaptLegacyPlaybackProperties } from './legacyPlaybackProperties';
 import type {
@@ -99,7 +100,31 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       );
     }
 
-    /* H.264 over RTSP still uses the upstream playback implementation. */
+    /* Explicit opt-in for testing native video on physical devices. */
+    if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 === '1') {
+      const urls = play
+        ? getStreamUrls(
+            host,
+            secure ?? (window.location.protocol === 'https:'),
+            format,
+            parameters,
+            refresh
+          )
+        : undefined;
+
+      return (
+        <RtpH264Video
+          key={urls ? JSON.stringify(request) : format}
+          ref={ref as React.Ref<HTMLVideoElement>}
+          urls={urls?.transport === 'rtsp' ? urls : undefined}
+          offset={offset}
+          onPlaying={onPlaying}
+          onEnded={onEnded}
+        />
+      );
+    }
+
+    /* Keep upstream playback as the default until feature parity. */
     return (
       <LegacyPlaybackArea
         key={play && host ? JSON.stringify(request) : undefined}
