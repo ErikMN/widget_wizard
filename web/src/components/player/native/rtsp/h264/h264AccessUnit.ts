@@ -7,7 +7,7 @@
  */
 import type { RtpPacket } from '../rtp';
 import { createH264ParameterSetStore, type H264Configuration } from './h264Configuration';
-import { createH264Depacketizer, MAX_ACCESS_UNIT_BYTES, MAX_NAL_UNITS } from './h264Depacketizer';
+import { createH264Depacketizer, MAX_ACCESS_UNIT_BYTES, MAX_NAL_UNITS, type H264NalBatch } from './h264Depacketizer';
 import type { H264Format } from './h264Format';
 import { parseH264SliceHeader, startsNewH264Picture, type H264SliceHeader } from './h264SliceHeader';
 
@@ -55,41 +55,51 @@ const appendNal = (picture: PendingPicture, nal: Uint8Array) => {
 };
 
 /* One assembler per negotiated track. Output is in decoding order.
- * The last picture remains pending until a following boundary is observed.
+ * The last picture remains pending until a following boundary or clean end.
  * No slice data is decoded, so completeness cannot be proved here.
  */
 export const createH264AccessUnitAssembler = (payloadType: number, format: H264Format) => {
-  const depacketize = createH264Depacketizer(payloadType, format.packetizationMode);
+  const depacketizer = createH264Depacketizer(payloadType, format.packetizationMode);
   let store = createH264ParameterSetStore(format);
   let source: number | undefined;
   let lastTimestamp: number | undefined;
   let pending: PendingPicture | undefined;
   let activeConfiguration: H264Configuration | undefined;
+  let interrupted = false;
+  let closed = false;
 
-  const discard = () => {
+  const reset = () => {
     pending = undefined;
     lastTimestamp = undefined;
     activeConfiguration = undefined;
   };
 
-  const finish = (output: H264AccessUnit[], ssrc: number) => {
+  const discard = () => {
+    reset();
+    interrupted = true;
+  };
+
+  const finishPicture = (output: H264AccessUnit[], ssrc: number) => {
     const picture = pending;
     pending = undefined;
     if (!picture?.header) {
+      if (picture) {
+        discard();
+      }
       return;
     }
     /* Macroblock zero is necessary, but not sufficient to prove completeness.
      * It need not occur in the first received slice.
      */
     if (!picture.knownStart || !picture.hasMacroblockZero) {
-      activeConfiguration = undefined;
+      discard();
       return;
     }
     const { configuration, isIdr } = picture.header;
     const discontinuity = !activeConfiguration ||
       !sameConfiguration(activeConfiguration, configuration);
     if (discontinuity && !isIdr) {
-      activeConfiguration = undefined;
+      discard();
       return;
     }
     output.push({
@@ -101,22 +111,12 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
       discontinuity
     });
     activeConfiguration = configuration;
+    interrupted = false;
   };
 
-  return (packet: RtpPacket): H264AccessUnit[] => {
+  const process = (batches: readonly H264NalBatch[]): H264AccessUnit[] => {
     const output: H264AccessUnit[] = [];
-    if (packet.payloadType !== payloadType) {
-      return output;
-    }
-    if (packet.ssrc !== source) {
-      if (source !== undefined) {
-        store = createH264ParameterSetStore(format);
-      }
-      source = packet.ssrc;
-      discard();
-    }
-
-    for (const batch of depacketize(packet)) {
+    for (const batch of batches) {
       if (batch.discontinuity) {
         discard();
       }
@@ -127,7 +127,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
           if (type >= 6 && type <= 9) {
             /* SEI, SPS, PPS and AUD after VCL belong to the next picture. */
             if (pending?.header) {
-              finish(output, batch.ssrc);
+              finishPicture(output, batch.ssrc);
             }
             if (!pending || pending.timestamp !== timestamp || type === 9) {
               pending = newPicture(timestamp, true);
@@ -150,7 +150,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
               (lastTimestamp !== undefined && lastTimestamp !== timestamp);
             if (pending?.header) {
               if (startsNewH264Picture(pending.header, header)) {
-                finish(output, batch.ssrc);
+                finishPicture(output, batch.ssrc);
                 knownStart = true;
               } else if (
                 pending.timestamp !== timestamp ||
@@ -168,9 +168,11 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
           } else if (type === 10 || type === 11) {
             if (pending?.header && pending.timestamp === timestamp) {
               appendNal(pending, nal);
-              finish(output, batch.ssrc);
+              finishPicture(output, batch.ssrc);
+            } else if (pending) {
+              discard();
             }
-            discard();
+            reset();
           } else if (type === 12 && pending?.header && pending.timestamp === timestamp) {
             appendNal(pending, nal);
           } else {
@@ -186,4 +188,52 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
     }
     return output;
   };
+
+  const push = (packet: RtpPacket): H264AccessUnit[] => {
+    if (closed) {
+      throw new Error('H.264 access unit assembler is closed');
+    }
+    if (packet.payloadType !== payloadType) {
+      return [];
+    }
+    if (packet.ssrc !== source) {
+      if (source !== undefined) {
+        store = createH264ParameterSetStore(format);
+      }
+      source = packet.ssrc;
+      discard();
+    }
+    return process(depacketizer.push(packet));
+  };
+
+  const abort = () => {
+    closed = true;
+    depacketizer.abort();
+    discard();
+  };
+
+  /* The caller must know that the transport ended cleanly. No marker
+   * or RTCP goodbye alone proves that the final picture is complete.
+   * Undefined reports a damaged tail; the sample timeline must abort.
+   */
+  const finish = (): H264AccessUnit[] | undefined => {
+    if (closed) {
+      return undefined;
+    }
+    try {
+      const batches = depacketizer.finish();
+      if (!batches) {
+        return undefined;
+      }
+      const output = process(batches);
+      if (source !== undefined) {
+        finishPicture(output, source);
+      }
+      return interrupted ? undefined : output;
+    } finally {
+      abort();
+    }
+  };
+
+  return { push, finish, abort };
 };
