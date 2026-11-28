@@ -7,7 +7,8 @@
  */
 import type { H264TimedSample } from '../rtsp/h264/h264TimedSample';
 import { AVC_TRACK_ID } from './avcInitialization';
-import { box, fullBox, i32, joinBytes, u32, u64 } from './mp4Boxes';
+import { box, u32 } from './mp4Boxes';
+import { createSampleFragment } from './mp4SampleFragment';
 
 export const createAvcMediaSegment = (
   sample: H264TimedSample, sequence: number, origin: number
@@ -49,20 +50,8 @@ export const createAvcMediaSegment = (
     throw new Error('MP4 AVC sample has no coded picture');
   }
   const mdat = box('mdat', ...parts);
-  const version = sample.compositionOffset < 0 ? 1 : 0;
-  const offset = version === 1 ? i32(sample.compositionOffset) : u32(sample.compositionOffset);
   /* sample_depends_on and sample_is_non_sync_sample. */
   const flags = sample.unit.isIdr ? 0x02000000 : 0x01010000;
-  const moof = (dataOffset: number) => box('moof',
-    fullBox('mfhd', 0, 0, u32(sequence)),
-    box('traf',
-      fullBox('tfhd', 0, 0x020000, u32(AVC_TRACK_ID)),
-      fullBox('tfdt', 1, 0, u64(decodeTime)),
-      fullBox('trun', version, 0x000f01, u32(1), i32(dataOffset),
-        u32(sample.duration), u32(mdat.length - 8), u32(flags), offset)
-    )
-  );
-  /* The offset is relative to moof, and points past the mdat header. */
-  const header = moof(0);
-  return joinBytes(moof(header.length + 8), mdat);
+  return createSampleFragment(AVC_TRACK_ID, sequence, decodeTime,
+    sample.duration, flags, mdat, sample.compositionOffset);
 };
