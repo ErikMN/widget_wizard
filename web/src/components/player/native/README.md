@@ -114,6 +114,21 @@ and additional stream measurements are not yet implemented.
 See [VAPIX media streaming over HTTP](https://developer.axis.com/vapix/network-video/media-stream-over-http/)
 and [SourceBuffer](https://developer.mozilla.org/en-US/docs/Web/API/SourceBuffer).
 
+## Native MP4 generation
+
+`mp4/mp4Boxes.ts` writes bounded big-endian ISO BMFF boxes.
+`mp4/avcInitialization.ts` constructs the initialization segment for
+one AVC video track at 90 kHz, using the active SPS and PPS rather than
+the SDP profile hint. The movie has empty sample tables and a track
+extends box. The AVC configuration uses four-byte NAL lengths and
+includes chroma and bit-depth fields for supported extended profiles.
+The reported MIME codec comes from the parsed SPS.
+
+See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
+ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
+[MP4 helpers](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3/streams/src/components/mp4muxer/helpers).
+
+
 ## RTSP playback
 
 The RTSP protocol modules handle the connection and streaming protocol
