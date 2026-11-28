@@ -154,6 +154,12 @@ the SDP profile hint. The movie has empty sample tables and a track
 extends box. The AVC configuration uses four-byte NAL lengths and
 includes chroma and bit-depth fields for supported extended profiles.
 The reported MIME codec comes from the parsed SPS.
+An optional AAC track uses `mp4/aacTrack.ts` to write the audio sample
+entry and elementary stream descriptors, preserving AudioSpecificConfig.
+Its timescale is the negotiated sample rate. The movie includes both
+track extensions and codec names. Rates above 65535 Hz cannot fit this
+version of the audio sample entry and are rejected.
+ISO/IEC 14496-1 defines the descriptor syntax.
 
 `mp4/avcMediaSegment.ts` writes one timed picture per movie fragment.
 It uses a 64-bit decode time relative to an explicit common media origin,
