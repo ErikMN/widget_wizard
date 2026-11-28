@@ -8,6 +8,8 @@ let server;
 let React;
 let testing;
 let PlaybackArea;
+let nativeServer;
+let NativePlaybackArea;
 
 const legacyModule = `
 import React from 'react';
@@ -40,6 +42,14 @@ export const startJpegStream = (canvas, urls, offset, onPlaying, onEnded) => {
 };
 `;
 
+const h264Module = `
+export const startH264VideoStream = (video, urls, offset, onEnded) => {
+  const stream = { video, urls, offset, onEnded, stopped: false };
+  globalThis.__h264Playback = stream;
+  return () => { stream.stopped = true; };
+};
+`;
+
 before(async () => {
   dom = new JSDOM('<!doctype html><html><body></body></html>', {
     url: 'https://camera'
@@ -63,9 +73,10 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  server = await createServer({
+  const createTestServer = (native) => createServer({
     configFile: false,
-    server: { middlewareMode: true },
+    define: { 'import.meta.env.VITE_NATIVE_RTP_H264': JSON.stringify(native ? '1' : '0') },
+    server: { middlewareMode: true, ws: false, hmr: false },
     /* Keep the legacy player import inside Vite so the test mock can resolve it. */
     ssr: { noExternal: ['media-stream-player'] },
     plugins: [
@@ -82,6 +93,9 @@ before(async () => {
           if (id === './rtsp/jpeg/jpegStream') {
             return '\0playback-area-test:jpeg';
           }
+          if (id === './rtsp/h264/h264VideoStream') {
+            return '\0playback-area-test:h264';
+          }
         },
         load(id) {
           if (id === '\0playback-area-test:legacy') {
@@ -93,13 +107,21 @@ before(async () => {
           if (id === '\0playback-area-test:jpeg') {
             return jpegModule;
           }
+          if (id === '\0playback-area-test:h264') {
+            return h264Module;
+          }
         }
       }
     ]
   });
+  server = await createTestServer(false);
+  nativeServer = await createTestServer(true);
   React = await import('react');
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
+    '/src/components/player/native/PlaybackArea.tsx'
+  ));
+  ({ PlaybackArea: NativePlaybackArea } = await nativeServer.ssrLoadModule(
     '/src/components/player/native/PlaybackArea.tsx'
   ));
 });
@@ -109,9 +131,11 @@ afterEach(() => {
   delete globalThis.__legacyPlaybackProps;
   delete globalThis.__mp4Playback;
   delete globalThis.__jpegPlayback;
+  delete globalThis.__h264Playback;
 });
 
 after(async () => {
+  await nativeServer?.close();
   await server?.close();
   dom?.window.close();
   for (const key of [
@@ -130,7 +154,7 @@ after(async () => {
   }
 });
 
-function mount(format) {
+function mount(format, Component = PlaybackArea) {
   const ref = React.createRef();
   const reports = [];
   const onPlaying = (properties) => reports.push(properties);
@@ -149,7 +173,7 @@ function mount(format) {
     onPlaying,
     onEnded
   };
-  const view = testing.render(React.createElement(PlaybackArea, props));
+  const view = testing.render(React.createElement(Component, props));
 
   return {
     ref,
@@ -157,7 +181,7 @@ function mount(format) {
     view,
     reports,
     rerender(changes) {
-      view.rerender(React.createElement(PlaybackArea, { ...props, ...changes }));
+      view.rerender(React.createElement(Component, { ...props, ...changes }));
     }
   };
 }
@@ -416,4 +440,33 @@ test('native image and MP4 components report the same basic properties', () => {
     ]);
     current.view.unmount();
   }
+});
+
+test('opts in to native H.264 video and cleans up replaced playback requests', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  const first = globalThis.__h264Playback;
+  assert.equal(first.video, current.ref.current);
+  assert.equal(first.video.tagName, 'VIDEO');
+  assert.equal(first.offset, 5);
+  assert.equal(new URL(first.urls.url).searchParams.get('videocodec'), 'h264');
+  assert.equal(globalThis.__legacyPlaybackProps, undefined);
+  Object.defineProperties(first.video, {
+    videoWidth: { value: 1280 },
+    videoHeight: { value: 720 }
+  });
+  testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720 }]);
+
+  current.rerender({ request: { ...current.props.request } });
+  assert.equal(globalThis.__h264Playback, first);
+  assert.equal(first.stopped, false);
+  current.rerender({ request: { ...current.props.request, refresh: 1 } });
+  const next = globalThis.__h264Playback;
+  assert.equal(first.stopped, true);
+  assert.notEqual(next.video, first.video);
+  assert.equal(next.video, current.ref.current);
+  current.rerender({ request: { ...current.props.request, play: false } });
+  assert.equal(next.stopped, true);
+  current.view.unmount();
+  assert.equal(current.ref.current, null);
 });
