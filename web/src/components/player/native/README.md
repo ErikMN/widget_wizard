@@ -295,8 +295,9 @@ For reordered pictures, an explicitly declared fixed frame cadence is
 required. Decode times are spaced at this cadence with a lead equal to
 the declared reordering bound. Fractional frame intervals are rounded
 at each boundary to avoid cumulative drift. Presentation times remain
-the original RTP times. Each timestamp is checked against the declared
-cadence within one RTP tick, and the number of reordered pictures is bounded.
+the original RTP times. Timestamp errors relative to the declared
+cadence must all fit within one RTP tick, even in decoding order.
+The number of reordered pictures is bounded.
 
 These are playback decode times, not recovered sender DTS. All times
 are in 90 kHz ticks; initial decode times may be negative. The future
@@ -326,10 +327,13 @@ is disabled.
 The DPB output delay is converted to RTP clock ticks and subtracted
 from PTS. The CPB removal counter checks the interval between pictures,
 including wraparound and the reset after a buffering period. Intervals
-must be shorter than one counter cycle. The full range of timestamp
-rounding errors relative to the first picture must stay below one RTP
-tick, even across buffering periods. This prevents cumulative drift
-between the RTP and HRD clocks. Sample duration comes from the following
+must be shorter than one counter cycle. Both timing paths assume that
+RTP timestamps quantize the same display clock as the bitstream timing,
+with a constant origin difference. The shared check in `h264Timing.ts`
+bounds the full range of rounding errors to less than one RTP tick,
+even across buffering periods. Inconsistent clocks are rejected.
+This is a requirement of our timing model, not a general RTP requirement
+(see RFC 6184 section 5.1). Sample duration comes from the following
 decode time, so variable-rate reordered pictures are supported
 when their timing is signalled. No explicit reordering bound is needed
 for this path. Missing or inconsistent SEI closes the timeline.

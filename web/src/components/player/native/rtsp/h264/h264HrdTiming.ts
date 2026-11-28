@@ -6,7 +6,7 @@
  */
 import type { H264AccessUnit } from './h264AccessUnit';
 import { readH264TimingSei } from './h264Sei';
-import { H264_CLOCK_RATE } from './h264Timing';
+import { createH264QuantizationCheck, H264_CLOCK_RATE } from './h264Timing';
 import type { H264Vui } from './h264Vui';
 
 interface PreviousPicture {
@@ -33,8 +33,7 @@ export const createH264HrdClock = (vui: H264Vui) => {
   const modulus = 1n << BigInt(hrd.cpbRemovalDelayLength);
   let previous: PreviousPicture | undefined;
   let clockError = 0n;
-  let minClockError = 0n;
-  let maxClockError = 0n;
+  const checkError = createH264QuantizationCheck(denominator);
 
   return (unit: H264AccessUnit, presentationTimestamp: number): number => {
     const { bufferingPeriod, pictureTiming } = readH264TimingSei(unit);
@@ -56,19 +55,9 @@ export const createH264HrdClock = (vui: H264Vui) => {
       const ptsDelta = BigInt(presentationTimestamp) - BigInt(previous.presentationTimestamp);
       const outputDelta = outputDelay - previous.outputDelay;
       const intervalError = ptsDelta * denominator - (ticks + outputDelta) * numerator;
-      /* Track the error relative to the first picture. For timestamps
-       * quantized on one clock, the entire error range must be narrower
-       * than one RTP tick. Checking only adjacent intervals allows drift.
-       * Errors are scaled by the VUI clock denominator.
-       */
+      /* Checking only adjacent intervals allows cumulative clock drift. */
       clockError += intervalError;
-      if (clockError < minClockError) {
-        minClockError = clockError;
-      }
-      if (clockError > maxClockError) {
-        maxClockError = clockError;
-      }
-      if (ticks === 0n || maxClockError - minClockError >= denominator) {
+      if (ticks === 0n || !checkError(clockError)) {
         throw new Error('Inconsistent H.264 HRD timing');
       }
     }

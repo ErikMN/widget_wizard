@@ -6,7 +6,7 @@
  */
 import type { H264AccessUnit } from './h264AccessUnit';
 import type { H264Configuration } from './h264Configuration';
-import { H264_CLOCK_RATE } from './h264Timing';
+import { createH264QuantizationCheck, H264_CLOCK_RATE } from './h264Timing';
 import { createH264HrdClock } from './h264HrdTiming';
 import { h264ReorderLimit } from './h264ReorderLimit';
 import { readH264TimingSei } from './h264Sei';
@@ -79,7 +79,11 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   /* Without HRD, possible picture reordering requires a fixed cadence.
    * A progressive frame spans two VUI clock ticks (Annex E, Table E-6).
    */
-  let cadence: { numerator: bigint; denominator: bigint } | undefined;
+  let cadence: {
+    numerator: bigint;
+    denominator: bigint;
+    checkError: (error: bigint) => boolean;
+  } | undefined;
   if (!hrdClock && reorder !== undefined && reorder > 0) {
     const timing = vui?.timing;
     if (!timing?.fixedFrameRate) {
@@ -90,7 +94,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     if (numerator < denominator || denominator <= 0n) {
       throw new Error('Invalid H.264 frame cadence');
     }
-    cadence = { numerator, denominator };
+    cadence = { numerator, denominator, checkError: createH264QuantizationCheck(denominator) };
   }
 
   let source: number | undefined;
@@ -167,8 +171,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     const scaled = relative * denominator;
     const index = (scaled + numerator / 2n) / numerator;
     const difference = scaled - index * numerator;
-    /* Allow less than one RTP tick of quantization error relative to the IDR. */
-    if (difference <= -denominator || difference >= denominator) {
+    if (!cadence.checkError(difference)) {
       throw new Error('H.264 presentation time does not match fixed cadence');
     }
     if (index < nextPresentationIndex || waiting.has(index)) {

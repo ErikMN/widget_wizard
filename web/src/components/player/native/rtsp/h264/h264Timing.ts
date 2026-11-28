@@ -53,3 +53,21 @@ export const createH264PresentationClock = () => {
     return presentationTimestamp;
   };
 };
+
+/* Errors are relative to the first timestamp, scaled by the clock
+ * denominator. All timestamps quantized on one clock must fit within
+ * a single RTP tick, regardless of their decoding order.
+ */
+export const createH264QuantizationCheck = (denominator: bigint) => {
+  let minimum = 0n;
+  let maximum = 0n;
+  return (error: bigint): boolean => {
+    if (error < minimum) {
+      minimum = error;
+    }
+    if (error > maximum) {
+      maximum = error;
+    }
+    return maximum - minimum < denominator;
+  };
+};
