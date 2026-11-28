@@ -124,6 +124,13 @@ extends box. The AVC configuration uses four-byte NAL lengths and
 includes chroma and bit-depth fields for supported extended profiles.
 The reported MIME codec comes from the parsed SPS.
 
+`mp4/avcMediaSegment.ts` writes one timed picture per movie fragment.
+It uses a 64-bit decode time relative to an explicit common media origin,
+with a signed composition offset when necessary. Each track run carries
+its duration, size, random access flags and movie-relative data offset.
+NAL units have four-byte length prefixes; SPS and PPS are omitted from
+samples because the avc1 initialization segment contains the active sets.
+
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
 [MP4 helpers](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3/streams/src/components/mp4muxer/helpers).
