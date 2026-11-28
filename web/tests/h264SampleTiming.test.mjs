@@ -7,6 +7,7 @@ let createH264SampleTimeline;
 let createH264PresentationClock;
 let parseH264Format;
 let createH264ParameterSetStore;
+let h264ReorderLimit;
 
 before(async () => {
   server = await createServer({
@@ -15,6 +16,7 @@ before(async () => {
   });
   const base = '/src/components/player/native/rtsp/h264';
   ({ createH264SampleTimeline } = await server.ssrLoadModule(base + '/h264SampleTiming.ts'));
+  ({ h264ReorderLimit } = await server.ssrLoadModule(base + '/h264ReorderLimit.ts'));
   ({ createH264PresentationClock } = await server.ssrLoadModule(base + '/h264Timing.ts'));
   ({ parseH264Format } = await server.ssrLoadModule(base + '/h264Format.ts'));
   ({ createH264ParameterSetStore } = await server.ssrLoadModule(base + '/h264Configuration.ts'));
@@ -442,4 +444,85 @@ test('checks the full range of HRD quantization error, not only the first timest
     timeline.push(hrdPicture(config, pts, (index + 1) * 2, 0), pts);
   }
   assert.throws(() => timeline.push(hrdPicture(config, 18769, 10, 0), 18769), /Inconsistent H.264 HRD timing/);
+});
+
+test('prefers signalled reordering bounds over inferred profile defaults', () => {
+  const config = configuration(2, undefined, { profileIdc: 100, profileCompatibility: 0x10 });
+  assert.equal(h264ReorderLimit(config.sps.info), 2);
+});
+
+test('infers zero reordering only for the profiles and constraint in Annex E', () => {
+  for (const profileIdc of [44, 86, 100, 110, 122, 244]) {
+    const config = configuration(0, undefined, {
+      profileIdc, profileCompatibility: 0x10, maxNumRefFrames: 0,
+      vui: { maxNumReorderFrames: undefined }
+    });
+    assert.equal(h264ReorderLimit(config.sps.info), 0);
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(idr(config, 0), 0);
+    assert.deepEqual(times(timeline.push(unit(config, 9000), 9000)), [0, 0, 9000, 0]);
+  }
+  for (const profileIdc of [66, 77, 88, 100]) {
+    const config = configuration(0, undefined, {
+      profileIdc, profileCompatibility: profileIdc === 100 ? 0 : 0x10,
+      vui: { maxNumReorderFrames: undefined }
+    });
+    assert.equal(h264ReorderLimit(config.sps.info), 16);
+    assert.throws(() => createH264SampleTimeline(config), /fixed frame timing/);
+  }
+});
+
+test('infers level bounds from coded dimensions including cropping and level 1b', () => {
+  const infer = (options) => h264ReorderLimit(configuration(0, undefined, {
+    profileIdc: 100, profileCompatibility: 0, levelIdc: 40,
+    codedWidth: 1920, codedHeight: 1088, width: 1920, height: 1080,
+    vui: { maxNumReorderFrames: undefined }, ...options
+  }).sps.info);
+  assert.equal(infer({}), 4);
+  assert.equal(infer({ levelIdc: 42 }), 4);
+  assert.equal(infer({ levelIdc: 51 }), 16);
+  assert.equal(infer({ levelIdc: 62, codedWidth: 8192, codedHeight: 4320 }), 5);
+  const small = { codedWidth: 176, codedHeight: 144 };
+  assert.equal(infer({ ...small, levelIdc: 9 }), 4);
+  assert.equal(infer({ ...small, profileIdc: 66, levelIdc: 11, profileCompatibility: 0x10 }), 4);
+  assert.equal(infer({ ...small, profileIdc: 66, levelIdc: 11 }), 9);
+  assert.equal(infer({ ...small, profileIdc: 66, levelIdc: 9 }), undefined);
+  assert.equal(infer({ levelIdc: 99 }), undefined);
+  assert.equal(infer({ profileIdc: 83 }), undefined);
+  assert.throws(() => infer({ levelIdc: 10 }), /decoded picture buffer/);
+  assert.throws(() => infer({ maxNumRefFrames: 5 }), /decoded picture buffer/);
+});
+
+test('times reordered fixed-rate pictures when the bound is inferred from the level', () => {
+  const config = configuration(0, { numUnitsInTick: 1, timeScale: 50, fixedFrameRate: true }, {
+    profileIdc: 100, profileCompatibility: 0, levelIdc: 40,
+    codedWidth: 1920, codedHeight: 1088, vui: { maxNumReorderFrames: undefined }
+  });
+  const timeline = createH264SampleTimeline(config);
+  assert.deepEqual(times(timeline.push(idr(config, 0), 0)), [0, -14400, 3600, 14400]);
+  assert.deepEqual(times(timeline.push(unit(config, 7200), 7200)), [7200, -10800, 3600, 18000]);
+  assert.deepEqual(times(timeline.push(unit(config, 3600), 3600)), [3600, -7200, 3600, 10800]);
+  timeline.finish();
+});
+
+test('infers profile defaults even when the VUI is entirely absent', () => {
+  const config = configuration();
+  const sps = {
+    ...config.sps.info, profileIdc: 100, profileCompatibility: 0x10,
+    maxNumRefFrames: 0, vui: undefined
+  };
+  assert.equal(h264ReorderLimit(sps), 0);
+  assert.equal(h264ReorderLimit({ ...sps, profileCompatibility: 0 }), 16);
+});
+
+test('rejects reference frames when Annex E infers zero decoded picture buffering', () => {
+  for (const profileIdc of [44, 86, 100, 110, 122, 244]) {
+    const config = configuration(0, undefined, {
+      profileIdc, profileCompatibility: 0x10, maxNumRefFrames: 1,
+      vui: { maxNumReorderFrames: undefined }
+    });
+    assert.throws(() => h264ReorderLimit(config.sps.info), /decoded picture buffer/);
+    assert.throws(() => createH264SampleTimeline(config), /decoded picture buffer/);
+    assert.throws(() => h264ReorderLimit({ ...config.sps.info, vui: undefined }), /decoded picture buffer/);
+  }
 });
