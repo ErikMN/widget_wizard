@@ -66,12 +66,16 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     throw new Error('Unsupported H.264 picture timing');
   }
   const hrdClock = vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
-  const reorder = hrdClock ? undefined : h264ReorderLimit(sps);
+  const reorderLimit = hrdClock ? undefined : h264ReorderLimit(sps);
+  /* H.264 section 8.2.1.3: POC type 2 has identical output and decode
+   * order even when the decoded picture buffer allows reordering.
+   */
+  const reorder = sps.picOrderCntType === 2 ? 0 : reorderLimit;
   if (!hrdClock && (vui?.picStructPresent || reorder === undefined)) {
     throw new Error('Unsupported H.264 picture timing');
   }
 
-  /* Without HRD, a nonzero reorder bound requires a fixed cadence.
+  /* Without HRD, possible picture reordering requires a fixed cadence.
    * A progressive frame without pic_struct spans two VUI clock ticks.
    */
   let cadence: { numerator: bigint; denominator: bigint } | undefined;
@@ -120,6 +124,10 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     const sample = { unit, presentationTimestamp };
 
     if (!cadence) {
+      /* A known output order also applies when HRD supplies decode times. */
+      if (reorder === 0 && pending && presentationTimestamp <= pending.presentationTimestamp) {
+        throw new Error('Invalid H.264 sample timing: non-increasing presentation timestamp');
+      }
       /* HRD supplies a decode time; without reordering it equals PTS.
        * In either case the next decode time determines sample duration.
        */
