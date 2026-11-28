@@ -1,12 +1,13 @@
 /* H.264 sample timing
  *
  * RTP supplies presentation timestamps. Construct a decode schedule for
- * progressive pictures using the reordering and timing fields in Annex E.
+ * progressive pictures using HRD timing or the timing fields in Annex E.
  * The schedule is for MP4 playback, not a reconstruction of sender DTS.
  */
 import type { H264AccessUnit } from './h264AccessUnit';
 import type { H264Configuration } from './h264Configuration';
 import { H264_CLOCK_RATE } from './h264Timing';
+import { createH264HrdClock } from './h264HrdTiming';
 
 export interface H264TimedSample {
   readonly unit: H264AccessUnit;
@@ -60,15 +61,19 @@ const floorDivide = (numerator: bigint, denominator: bigint): bigint => {
 export const createH264SampleTimeline = (configuration: H264Configuration) => {
   const { frameMbsOnly, vui } = configuration.sps.info;
   const reorder = vui?.maxNumReorderFrames;
-  if (!frameMbsOnly || vui?.picStructPresent || reorder === undefined) {
+  if (!frameMbsOnly) {
+    throw new Error('Unsupported H.264 picture timing');
+  }
+  const hrdClock = vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
+  if (!hrdClock && (vui?.picStructPresent || reorder === undefined)) {
     throw new Error('Unsupported H.264 picture timing');
   }
 
-  /* For reordered pictures require an explicitly declared fixed cadence.
+  /* Without HRD, reordered pictures require an explicit fixed cadence.
    * A progressive frame without pic_struct spans two VUI clock ticks.
    */
   let cadence: { numerator: bigint; denominator: bigint } | undefined;
-  if (reorder > 0) {
+  if (!hrdClock && reorder !== undefined && reorder > 0) {
     const timing = vui?.timing;
     if (!timing?.fixedFrameRate) {
       throw new Error('H.264 reordered pictures require fixed frame timing');
@@ -83,7 +88,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
 
   let source: number | undefined;
   let anchor = 0;
-  let pending: PendingSample | undefined;
+  let pending: (PendingSample & { readonly decodeTimestamp: number }) | undefined;
   let decodeIndex = 0n;
   let nextPresentationIndex = 0n;
   const waiting = new Set<bigint>();
@@ -113,16 +118,23 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     const sample = { unit, presentationTimestamp };
 
     if (!cadence) {
-      /* Without reordering, use the next presentation time for duration. */
+      /* HRD supplies a decode time; without reordering it equals PTS.
+       * In either case the next decode time determines sample duration.
+       */
+      const decodeTimestamp = hrdClock ? hrdClock(unit, presentationTimestamp) : presentationTimestamp;
       const result = pending && timedSample(
         pending,
-        pending.presentationTimestamp,
-        presentationTimestamp - pending.presentationTimestamp
+        pending.decodeTimestamp,
+        decodeTimestamp - pending.decodeTimestamp
       );
-      pending = sample;
+      pending = { ...sample, decodeTimestamp };
       return result;
     }
 
+    /* The fixed cadence path requires an explicit reordering bound. */
+    if (reorder === undefined) {
+      throw new Error('Missing H.264 reordering bound');
+    }
     const { numerator, denominator } = cadence;
     const relative = BigInt(presentationTimestamp) - BigInt(anchor);
     if (relative < 0n) {
@@ -183,7 +195,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   };
 
   /* Only call at a clean end. Without a known final duration, the last
-   * non-reordered sample cannot be timed. An interrupted run is discarded.
+   * pending sample cannot be timed. An interrupted run is discarded.
    */
   const finish = (lastDuration?: number): H264TimedSample | undefined => {
     if (closed) {
@@ -196,7 +208,7 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       throw new Error('Incomplete H.264 presentation sequence');
     }
     if (last && lastDuration !== undefined) {
-      return timedSample(last, last.presentationTimestamp, lastDuration);
+      return timedSample(last, last.decodeTimestamp, lastDuration);
     }
     return undefined;
   };
