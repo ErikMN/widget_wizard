@@ -444,6 +444,12 @@ callback refs during render.
 ## Verification
 
 Run `yarn test`, `yarn lint` and `yarn build` in the `web` directory.
+`h264StreamTiming.test.mjs` exercises real libx264 pictures with variable
+frame intervals and HRD timing through RTP parsing, picture assembly and
+the track timeline. The [fixture notes](../../../../tests/fixtures/h264-timing.md)
+record the FFmpeg commands and reference timestamps. These tests do not
+verify browser decoding or camera interoperability.
+
 On physical cameras, check:
 
 - Play, Stop, Refresh, all formats, camera, resolution and FPS changes.
