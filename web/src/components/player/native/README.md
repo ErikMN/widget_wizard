@@ -142,6 +142,29 @@ or seek.
 The muxer also reports the media timestamps of IDR pictures and
 identifies decoding-run boundaries for the buffer manager.
 
+`mp4/mp4Sink.ts` serializes pushed segments through SourceBuffer.
+The WebSocket producer cannot wait for the playhead, so the sink
+rejects overflow at 512 pending segments or 64 MiB, including the
+active append. Only appended IDR timestamps still in buffered ranges
+are candidates for removal. MSE coded frame removal may extend to
+the next random access point (section 5.5.9); removal and the single
+quota retry therefore require an IDR safely behind the playhead.
+Use a one-tick margin for timestamp conversion when requesting removal.
+
+Count the actual buffered duration ahead, not the span across gaps.
+When waiting for media, advance to a buffered decoding-run start
+only if the playhead is outside the buffered ranges. Do not skip
+temporary gaps between reordered pictures. Unresolved gaps fail
+through the playback deadline rather than silently dropping pictures.
+Codec changes require a supported initialization segment and
+SourceBuffer.changeType. Finish drains the append queue before
+endOfStream; an empty stream completes without waiting for video.
+Stop discards queued media and releases the URL.
+Browser validation of random access boundaries and signed composition
+offsets remains necessary.
+
+See [Media Source Extensions](https://www.w3.org/TR/media-source-2/).
+
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
 [MP4 helpers](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3/streams/src/components/mp4muxer/helpers).
