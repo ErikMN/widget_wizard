@@ -1016,3 +1016,37 @@ test('aborts pending timing after an error and marks the next IDR as a new run',
   assert.equal(sample.unit.discontinuity, false);
   assert.throws(() => timeline.push(idr(config, 0)), /closed/);
 });
+
+test('enforces known reordering restrictions independently of HRD timing', () => {
+  for (const reorder of [0, 1]) {
+    const config = hrdConfiguration({ vui: { maxNumReorderFrames: reorder } });
+    const timeline = createH264SampleTimeline(config);
+    timeline.push(hrdPicture(config, 0, 0, 4, { first: true }), 0);
+    timeline.push(hrdPicture(config, 9000, 2, 7), 9000);
+    if (reorder === 0) {
+      assert.throws(() => timeline.push(hrdPicture(config, 1800, 5, 0), 1800),
+        /non-increasing presentation timestamp/);
+    } else {
+      timeline.push(hrdPicture(config, 10800, 4, 6), 10800);
+      assert.throws(() => timeline.push(hrdPicture(config, 5400, 5, 2), 5400),
+        /reorder bound/);
+    }
+    assert.deepEqual(timeline.finish(3600), []);
+  }
+});
+
+test('does not use HRD decode duration as a presentation boundary across runs', () => {
+  const config = hrdConfiguration();
+  const timeline = createH264TrackTimeline();
+  const output = [
+    hrdPicture(config, 0, 0, 4, { first: true }),
+    hrdPicture(config, 9000, 2, 7),
+    hrdPicture(config, 1800, 5, 0),
+    hrdPicture(config, 5400, 6, 1)
+  ].flatMap((picture) => timeline.push(picture));
+  assert.equal(output[1].presentationTimestamp + output[1].duration, 14400);
+  timeline.push(hrdPicture(config, 12600, 0, 0, { first: true }));
+  const [next] = timeline.push(hrdPicture(config, 16200, 2, 0));
+  assert.deepEqual(times(next), [12600, 12600, 3600, 0]);
+  assert.equal(next.startsRun, true);
+});

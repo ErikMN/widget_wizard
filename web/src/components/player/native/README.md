@@ -288,8 +288,9 @@ conformance is not checked.
 
 Picture order count (POC) type 2 guarantees identical decoding and output
 order (H.264 section 8.2.1.3, Note 3), even if the DPB allows reordering.
-POC type 2 requires strictly increasing presentation timestamps in
-the supported single-frame timing model, including with HRD.
+POC type 2 and a zero reordering limit require strictly increasing
+presentation timestamps, including with HRD. Nonzero known limits
+also constrain HRD output order independently of removal timing.
 Without HRD, it permits variable frame intervals and does not require
 a known reordering bound. Inferred DPB limits are still checked when
 available. For non-reordered playback without HRD, decode and
@@ -392,7 +393,12 @@ If the new run's decode lead would overlap the previous decode
 interval, shift all its decode times by the minimum required amount.
 Recalculate composition offsets, retaining PTS and durations.
 Reject presentation overlap with a preceding run rather than shifting
-the sender clock. Positive gaps are retained. A seek, reconnect or
+the sender clock. HRD durations measure decode intervals, so for HRD
+only the greatest emitted PTS is a known presentation boundary. The
+MP4 coded frame intervals still require browser verification.
+Picture timing failures raise `H264TimingError` after discarding the
+run, so the caller can wait for another IDR. Unsupported configurations
+and independent clocks remain session errors. Positive gaps are retained. A seek, reconnect or
 source change requires a new track timeline; the caller must establish
 the relation between independent clocks before muxing or synchronizing
 audio. A clean completion drains the assembler before finishing this
