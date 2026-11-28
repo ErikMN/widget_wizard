@@ -267,15 +267,23 @@ derives durations from adjacent RTP timestamps, which is insufficient for
 reordered pictures.
 
 Without HRD, `h264SampleTiming.ts` constructs a decode schedule for
-progressive video with a known reordering bound and no signalled picture
-structures. `h264ReorderLimit.ts` uses the explicit SPS restriction when
-present. Otherwise it infers zero for the profiles and constraint flag
-specified in Annex E.2.1, or MaxDpbFrames from Annex A and the coded
+progressive video without signalled picture structures.
+`h264ReorderLimit.ts` uses the explicit SPS restriction when present.
+Otherwise it infers zero for the profiles and constraint flag specified
+in Annex E.2.1, or MaxDpbFrames from Annex A and the coded
 picture size for ordinary AVC profiles. The inferred DPB size must
 accommodate the SPS reference frame count. A missing restriction does not
 by itself mean that pictures are not reordered. Full profile and level
 conformance is not checked.
-For non-reordered pictures, decode and presentation times are equal.
+
+Picture order count (POC) type 2 guarantees identical decoding and output
+order (H.264 section 8.2.1.3, Note 3), even if the DPB allows reordering.
+POC type 2 requires strictly increasing presentation timestamps in
+the supported single-frame timing model, including with HRD.
+Without HRD, it permits variable frame intervals and does not require
+a known reordering bound. Inferred DPB limits are still checked when
+available. For non-reordered playback without HRD, decode and
+presentation times are equal.
 The next picture determines the preceding sample's duration. At a clean
 end, the caller must supply the final duration or omit the untimed sample.
 For reordered pictures, an explicitly declared fixed frame cadence is
@@ -292,8 +300,9 @@ presentation offsets. Durations and composition offsets must fit MP4
 unsigned 32-bit fields, and sample end times must remain exact integers.
 A rejected sample closes the timeline and discards pending data. Create
 a new timeline at each discontinuity rather than timing samples across
-the loss. Without HRD, streams with a nonzero reordering bound still
-require fixed frame timing. Unknown level defaults are not guessed.
+the loss. Without HRD, streams for which reordering is possible still
+require a known bound and fixed frame timing. Unknown level defaults
+are not guessed.
 
 `h264Sei.ts` reads buffering period and picture timing messages from an
 assembled access unit using its selected SPS (H.264 Annex D). It retains
