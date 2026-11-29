@@ -223,31 +223,45 @@ separate stream has increasing sequence numbers with gaps for fragments
 of the other track.
 The shared movie box writer in `mp4/mp4Initialization.ts` is used for
 single-track and combined initialization segments.
-Separate buffering and browser validation remain necessary before
-playback integration.
+Separate fragments carry an explicit track identifier. Audio fragments
+also report their random access timestamp and whether they begin a
+discontinuity, without changing their media times.
 
-`mp4/mp4Sink.ts` serializes pushed segments through SourceBuffer.
-The WebSocket producer cannot wait for the playhead, so the sink
-rejects overflow at 512 pending segments or 64 MiB, including the
-active append. Only appended IDR timestamps still in buffered ranges
-are candidates for removal. MSE coded frame removal may extend to
-the next random access point (section 5.5.9); removal and the single
-quota retry therefore require an IDR safely behind the playhead.
-Use a one-tick margin for timestamp conversion when requesting removal.
+`mp4/mp4Sink.ts` accepts the existing single-buffer output or explicit
+`separateTracks` mode. Each selected track has its own SourceBuffer
+and append queue. Browser operations are serialized across buffers,
+alternating between tracks that can progress. A full video buffer
+does not block audio appends. The WebSocket producer cannot wait for
+the playhead, so a shared limit of 512 pending segments or 64 MiB
+includes queued and active appends. Overflow rejects the entire batch.
 
-Count the actual buffered duration ahead, not the span across gaps.
-When waiting for media, advance to a buffered decoding-run start
-only if the playhead is outside the buffered ranges. Do not skip
-temporary gaps between reordered pictures. Unresolved gaps fail
-through the playback deadline rather than silently dropping pictures.
+MSE coded frame removal can extend to the next random access point
+(section 5.5.9). Eviction and the single quota retry use only appended,
+still-buffered random access timestamps safely behind the playhead:
+IDRs for video and independent AAC samples for audio. A margin of
+one video clock tick accounts for timestamp rounding. Quota recovery
+reads fresh buffered ranges because prepare append may already have
+evicted coded frames (MSE section 5.5.4).
+
+Count the actual buffered duration ahead for each track, not the
+span across gaps. When waiting, consider the first common buffered
+range. Each selected range that starts after the playhead must begin
+at a confirmed run boundary, even when the other track starts later.
+Do not skip temporary reorder gaps.
+Unresolved gaps fail through the playback deadline.
+
 Codec changes require a supported initialization segment and
-SourceBuffer.changeType. Finish drains the append queue before
-endOfStream; an empty stream completes without waiting for video.
-Stop discards queued media and releases the URL.
-Browser validation of random access boundaries and signed composition
-offsets remains necessary.
+SourceBuffer.changeType on the affected track. Finish drains both
+queues before endOfStream. If only one selected track has samples,
+finish fails rather than waiting for a blocked queue to drain.
+An empty stream completes without waiting for video. Stop discards
+queued media and releases the URL. Browser validation of gap handling,
+random access boundaries and signed composition offsets remains necessary.
 
 See [Media Source Extensions](https://www.w3.org/TR/media-source-2/).
+The upstream [hls.js buffer operation queue](https://github.com/video-dev/hls.js/blob/v1.6.15/src/controller/buffer-operation-queue.ts)
+is an established example of separate per-track operation queues.
+This sink uses a smaller serialized scheduler for pushed RTSP media.
 
 `rtsp/h264/h264VideoStream.ts` connects the RTSP session, access unit
 assembler, track timeline, AVC muxer and sink for video-only playback.
