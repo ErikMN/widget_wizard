@@ -263,6 +263,29 @@ The upstream [hls.js buffer operation queue](https://github.com/video-dev/hls.js
 is an established example of separate per-track operation queues.
 This sink uses a smaller serialized scheduler for pushed RTSP media.
 
+`rtsp/avSync.ts` coordinates initial AVC and AAC synchronization before
+either track reaches the sink. It waits for the first timed sample of
+each track and matching RTCP sender reports. Alignment uses the RTP
+timestamp of the first emitted picture and translates the resulting
+origin back to the extended video timeline. This avoids reconstructing
+a distant RTP clock zero after discarded decoding runs.
+While waiting, count at most 512 resulting MP4 segments, including
+initialization at every video run, and 32 MiB of media and parameter
+set bytes. Check the actual output against a 64 MiB limit before
+returning the startup batch. The coordinator and sink share the MP4
+queue limits in `mp4/mp4QueueLimits.ts`, so the batch fits an empty
+default sink queue. Overflow or incomplete startup at finish closes the
+coordinator rather than guessing an offset. The caller owns the
+startup deadline and must handle the resulting batch.
+After synchronization, samples are muxed immediately into separate
+tracks with a fixed common origin. This assumes a shared NTP clock and
+does not correct ongoing clock drift. The caller handles source
+termination and creates a new coordinator after seeking or reconnecting.
+See [RFC 3550 section 6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1)
+and the upstream [MP4 muxer](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/index.ts)
+for sender report based alignment. RTSP audio selection and playback
+integration remain separate work.
+
 `rtsp/h264/h264VideoStream.ts` connects the RTSP session, access unit
 assembler, track timeline, AVC muxer and sink for video-only playback.
 It selects H.264 at 90 kHz with a supported packetization mode.
@@ -337,8 +360,8 @@ for its use of NTP presentation times.
 `rtcpTrackClock.ts` retains one sender report per selected track for initial
 synchronization. Before the RTP source is known, only the latest usable
 report is retained; a report from another source is discarded when the
-track binds. Use the RTP timestamp that establishes the track timeline
-origin, which may differ from the first packet received. Once a matching
+track binds. Use the RTP timestamp of the timed sample chosen for
+alignment, which may differ from the first packet received. Once a matching
 report is retained for a bound source, later reports cannot change it.
 An all-zero NTP timestamp is unavailable (RFC 3550 section 6.4.1).
 Missing reports leave the anchor unavailable rather than guessing from
