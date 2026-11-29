@@ -371,8 +371,10 @@ request is replaced. The VAPIX audio request is set by `PlaybackArea.tsx`;
 see [VAPIX video streaming](https://developer.axis.com/vapix/network-video/video-streaming/).
 The VAPIX DESCRIBE example omits the mandatory `streamtype` parameter
 (see [RFC 3640 section 4.1](https://www.rfc-editor.org/rfc/rfc3640.html#section-4.1)),
-whereas the multicast examples include it. The strict AAC parser
-rejects descriptions without this parameter.
+whereas the multicast examples include it. The generic AAC parser
+requires this parameter by default. The VAPIX playback path explicitly
+allows its omission, but still validates the AAC-hbr mode, AU header
+layout and decoder configuration. A conflicting streamtype is rejected.
 The legacy route remains active by default until recording controls,
 statistics and interoperability have been addressed.
 
