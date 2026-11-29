@@ -8,6 +8,7 @@ let server;
 let React;
 let testing;
 let PlaybackArea;
+let PlayerControls;
 let nativeServer;
 let NativePlaybackArea;
 let nativeAudioServer;
@@ -82,13 +83,28 @@ before(async () => {
       'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': JSON.stringify(audio ? '1' : '0')
     },
     server: { middlewareMode: true, ws: false, hmr: false },
-    /* Keep the legacy player import inside Vite so the test mock can resolve it. */
-    ssr: { noExternal: ['media-stream-player'] },
+    /* Keep mocked packages inside Vite so the test resolver can intercept them. */
+    ssr: { noExternal: ['media-stream-player', '@mui/icons-material', '@mui/material'] },
     plugins: [
       {
         name: 'playback-area-test',
         enforce: 'pre',
         resolveId(id) {
+          if (id === './PlayerSettings') {
+            return '\0playback-area-test:settings';
+          }
+          if (id === '../CustomComponents') {
+            return '\0playback-area-test:controls';
+          }
+          if (id === '../../theme') {
+            return '\0playback-area-test:theme';
+          }
+          if (id.startsWith('@mui/icons-material/')) {
+            return '\0playback-area-test:icon';
+          }
+          if (id === '@mui/material/Tooltip') {
+            return '\0playback-area-test:tooltip';
+          }
           if (id === 'media-stream-player') {
             return '\0playback-area-test:legacy';
           }
@@ -103,6 +119,25 @@ before(async () => {
           }
         },
         load(id) {
+          /* Keep unrelated settings and styled buttons out of the progress tests. */
+          if (id === '\0playback-area-test:settings') {
+            return 'export const PlayerSettings = () => null;';
+          }
+          if (id === '\0playback-area-test:controls') {
+            return `import React from 'react';
+              export const CustomStyledIconButton = ({ children, onClick, disabled }) =>
+                React.createElement('button', { onClick, disabled }, children);
+              export const CustomSlider = () => null;`;
+          }
+          if (id === '\0playback-area-test:theme') {
+            return "export const darkTheme = { palette: { text: { primary: 'white' } } };";
+          }
+          if (id === '\0playback-area-test:icon') {
+            return 'export default () => null;';
+          }
+          if (id === '\0playback-area-test:tooltip') {
+            return 'export default ({ children }) => children;';
+          }
           if (id === '\0playback-area-test:legacy') {
             return legacyModule;
           }
@@ -126,6 +161,9 @@ before(async () => {
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
     '/src/components/player/native/PlaybackArea.tsx'
+  ));
+  ({ PlayerControls } = await server.ssrLoadModule(
+    '/src/components/player/PlayerControls.tsx'
   ));
   ({ PlaybackArea: NativePlaybackArea } = await nativeServer.ssrLoadModule(
     '/src/components/player/native/PlaybackArea.tsx'
@@ -430,7 +468,7 @@ test('adapts legacy playback reports before forwarding them', () => {
   assert.equal('formatSupportsAudio' in report, false);
 });
 
-test('native image and MP4 components report the same basic properties', () => {
+test('native images report dimensions and MP4 reports an additional live timeline', () => {
   for (const [format, width, height, event] of [
     ['JPEG', 'naturalWidth', 'naturalHeight', 'load'],
     ['MJPEG', 'naturalWidth', 'naturalHeight', 'load'],
@@ -445,9 +483,18 @@ test('native image and MP4 components report the same basic properties', () => {
     });
 
     testing.act(() => media.dispatchEvent(new window.Event(event)));
-    assert.deepEqual(current.reports, [
-      { el: media, width: 1280, height: 720 }
-    ]);
+    assert.equal(current.reports.length, 1);
+    const { timeline, ...properties } = current.reports[0];
+    assert.deepEqual(properties, { el: media, width: 1280, height: 720 });
+    if (format === 'MP4_H264' || format === 'MP4_AV1') {
+      assert.equal(timeline.start, undefined);
+      assert.equal(timeline.end, undefined);
+      assert.equal(timeline.readCurrentTime(), 0);
+      media.currentTime = 2;
+      assert.equal(timeline.readCurrentTime(), 2);
+    } else {
+      assert.equal(timeline, undefined);
+    }
     current.view.unmount();
   }
 });
@@ -741,4 +788,118 @@ test('reports an open-ended live timeline for native H.264 with and without audi
     assert.equal(replacement.readCurrentTime(), 0);
     current.view.unmount();
   }
+});
+
+test('retains the HTTP MP4 clock on resize and replaces it on refresh', () => {
+  for (const format of ['MP4_H264', 'MP4_AV1']) {
+    const current = mount(format);
+    const first = globalThis.__mp4Playback;
+    Object.defineProperties(first.video, {
+      videoWidth: { value: 640, configurable: true },
+      videoHeight: { value: 480 }
+    });
+    testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+    const timeline = current.reports[0].timeline;
+    first.video.currentTime = 3;
+    Object.defineProperty(first.video, 'videoWidth', { value: 1280 });
+    testing.act(() => first.video.dispatchEvent(new window.Event('resize')));
+    assert.equal(current.reports[1].timeline, timeline);
+    assert.equal(timeline.readCurrentTime(), 3);
+
+    current.rerender({ request: { ...current.props.request, refresh: 1 } });
+    const next = globalThis.__mp4Playback;
+    assert.equal(first.stopped, true);
+    Object.defineProperties(next.video, {
+      videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    });
+    testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
+    const replacement = current.reports.at(-1).timeline;
+    assert.notEqual(replacement, timeline);
+    assert.equal(replacement.readCurrentTime(), 0);
+    current.view.unmount();
+  }
+});
+
+test('shows live buffered progress for both HTTP MP4 formats without seeking', () => {
+  for (const format of ['MP4_H264', 'MP4_AV1']) {
+    const current = mount(format);
+    const { video } = globalThis.__mp4Playback;
+    let bufferedEnd = 4;
+    Object.defineProperties(video, {
+      videoWidth: { value: 640 }, videoHeight: { value: 480 },
+      buffered: { value: { length: 1, end: () => bufferedEnd } }
+    });
+    video.currentTime = 2;
+    testing.act(() => video.dispatchEvent(new window.Event('playing')));
+
+    const seeks = [];
+    const props = {
+      format, videoProperties: current.reports[0], src: 'stream',
+      duration: 20, parameters: {}, availableFormats: [format],
+      onSeek: (offset) => seeks.push(offset)
+    };
+    const view = testing.render(React.createElement(PlayerControls, props));
+    const layers = () => Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
+    const fractions = () => layers().map((layer) => layer.style.transform);
+    assert.deepEqual(fractions(), ['scaleX(0.5)', 'scaleX(1)']);
+    assert.match(view.container.textContent, /LIVE/);
+
+    bufferedEnd = 8;
+    testing.act(() => video.dispatchEvent(new window.Event('progress')));
+    assert.deepEqual(fractions(), ['scaleX(0.25)', 'scaleX(1)']);
+    video.currentTime = 6;
+    testing.act(() => video.dispatchEvent(new window.Event('timeupdate')));
+    assert.deepEqual(fractions(), ['scaleX(0.75)', 'scaleX(1)']);
+
+    const bar = layers()[0].parentElement.parentElement;
+    bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
+    testing.fireEvent.click(bar, { clientX: 50 });
+    testing.fireEvent(bar, new window.MouseEvent('pointerover', { bubbles: true }));
+    testing.fireEvent(bar, new window.MouseEvent('pointermove', { clientX: 50, bubbles: true }));
+    assert.deepEqual(seeks, []);
+    assert.equal(bar.textContent, '');
+
+    view.rerender(React.createElement(PlayerControls, { ...props, videoProperties: undefined }));
+    assert.deepEqual(fractions(), ['scaleX(0)', 'scaleX(0)']);
+    for (const imageFormat of ['JPEG', 'MJPEG', 'RTP_JPEG']) {
+      view.rerender(React.createElement(PlayerControls, {
+        ...props, format: imageFormat, videoProperties: undefined, duration: undefined
+      }));
+      assert.deepEqual(layers(), []);
+    }
+    view.unmount();
+    current.view.unmount();
+  }
+});
+
+test('retains RTSP recording progress and seeking', () => {
+  const video = document.createElement('video');
+  const seeks = [];
+  Object.defineProperty(video, 'buffered', { value: { length: 1, end: () => 4 } });
+  const props = {
+    format: 'RTP_H264', src: 'recording', parameters: {}, availableFormats: ['RTP_H264'],
+    videoProperties: {
+      el: video, width: 640, height: 480,
+      timeline: { start: 8, end: 20, readCurrentTime: () => 2 }
+    },
+    onSeek: (offset) => seeks.push(offset)
+  };
+  const view = testing.render(React.createElement(PlayerControls, props));
+  const layers = Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
+  assert.deepEqual(layers.map((layer) => layer.style.transform), ['scaleX(0.5)', 'scaleX(0.6)']);
+  const bar = layers[0].parentElement.parentElement;
+  bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
+  testing.fireEvent.click(bar, { clientX: 50 });
+  assert.deepEqual(seeks, [10]);
+
+  view.rerender(React.createElement(PlayerControls, {
+    ...props, videoProperties: {
+      ...props.videoProperties, timeline: { readCurrentTime: () => 2 }
+    }
+  }));
+  assert.deepEqual(layers.map((layer) => layer.style.transform), ['scaleX(0.5)', 'scaleX(1)']);
+  assert.match(view.container.textContent, /LIVE/);
+  testing.fireEvent.click(bar, { clientX: 50 });
+  assert.deepEqual(seeks, [10]);
+  view.unmount();
 });

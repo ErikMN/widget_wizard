@@ -120,8 +120,9 @@ Playback reports contain the media element and its intrinsic dimensions.
 An optional initial volume enables the audio controls. The optional
 timeline supplies recording range bounds and a reader for current time,
 in seconds relative to the range start. Optional metrics are read from
-the active stream when the statistics panel samples them. HTTP playback
-reports dimensions only; no placeholder volume or timeline is supplied.
+the active stream when the statistics panel samples them. HTTP images
+report dimensions only. HTTP MP4 also reports an open-ended media
+timeline. Neither supplies a placeholder volume.
 
 Stopping or hiding the page closes the connection. Returning to the
 page restarts playback only if the user has not pressed Stop.
@@ -144,7 +145,10 @@ Errors invalidate playback without automatically retrying.
 ## HTTP MP4
 
 `HttpMp4Video.tsx` owns the video element and reports its dimensions on
-playback and resize. H.264 and AV1 share `httpMp4Stream.ts`, which owns the
+playback and resize. Both formats report the media element clock for
+the live progress bar, which reads the browser's buffered ranges.
+HTTP MP4 does not support recording seeks.
+H.264 and AV1 share `httpMp4Stream.ts`, which owns the
 HTTP request and MediaSource. The browser parses and decodes the
 fragmented MP4 data using the response MIME type.
 

@@ -6,7 +6,7 @@
  *  - Refresh
  *  - Screenshot
  *  - Settings toggle
- *  - Optional progress bar for RTP_H264 streams
+ *  - Progress bar for RTSP H.264 and HTTP MP4 streams
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DateTime, Duration } from 'luxon';
@@ -228,12 +228,15 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       ? { display: 'none' }
       : undefined;
 
-  /* Derive the duration from the active request, not a previous stream. */
-  const totalDuration = videoProperties?.timeline
-    ? duration ?? videoProperties.timeline.end ?? Infinity
-    : format !== 'JPEG' && (duration === undefined || duration === 0)
-      ? Infinity
-      : duration;
+  const isHttpMp4 = format === 'MP4_H264' || format === 'MP4_AV1';
+  /* HTTP MP4 playback has no recording range or seek support. */
+  const totalDuration = isHttpMp4
+    ? Infinity
+    : videoProperties?.timeline
+      ? duration ?? videoProperties.timeline.end ?? Infinity
+      : format !== 'JPEG' && (duration === undefined || duration === 0)
+        ? Infinity
+        : duration;
 
   const __mediaTimeline = useRef({
     startDateTime: startTime ? DateTime.fromISO(startTime) : undefined
@@ -305,7 +308,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!videoProperties?.timeline || totalDuration === undefined ||
+      if (format !== 'RTP_H264' || !videoProperties?.timeline ||
+          totalDuration === undefined ||
           !Number.isFinite(totalDuration) || totalDuration <= 0) {
         return;
       }
@@ -318,7 +322,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
       onSeek(fraction * totalDuration);
     },
-    [totalDuration, onSeek, videoProperties]
+    [format, totalDuration, onSeek, videoProperties]
   );
 
   const [timestamp, setTimestamp] = useState({ left: 0, label: '' });
@@ -329,7 +333,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       __mediaTimeline.current.startDateTime = DateTime.fromISO(startTime);
     }
     const el = barRef.current;
-    if (!el || !videoProperties?.timeline || totalDuration === undefined ||
+    if (!el || format !== 'RTP_H264' || !videoProperties?.timeline ||
+        totalDuration === undefined ||
         !Number.isFinite(totalDuration) || totalDuration <= 0) return;
 
     const showTimestamp = (e: PointerEvent) => {
@@ -360,7 +365,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       el.removeEventListener('pointerover', start);
       stop();
     };
-  }, [startTime, totalDuration, videoProperties]);
+  }, [format, startTime, totalDuration, videoProperties]);
 
   const hasRequest = !!src;
   const isPlaying = videoProperties !== undefined;
@@ -437,8 +442,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
           </div>
         )}
         <div style={progressStyle}>
-          {/* Progress bar only for RTSP over WebSocket */}
-          {format === 'RTP_H264' ? (
+          {/* Progress bar for formats with a media playback clock */}
+          {format === 'RTP_H264' || isHttpMp4 ? (
             <>
               {/* Actual progress bar */}
               <div
