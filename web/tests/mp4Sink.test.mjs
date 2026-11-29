@@ -12,6 +12,7 @@ after(async () => server?.close());
 
 const mime = 'video/mp4; codecs="avc1.640029"';
 const other = 'video/mp4; codecs="avc1.42c00a"';
+const audioMime = 'audio/mp4; codecs="mp4a.40.2"';
 const originals = {
   MediaSource: globalThis.MediaSource,
   createObjectURL: URL.createObjectURL,
@@ -28,12 +29,15 @@ class TestBuffer extends EventTarget {
   updating = false;
   ranges = [];
   quotaFailures = 0;
-  buffered = {
-    get length() { return this.owner.ranges.length; },
-    owner: this,
-    start: (i) => this.ranges[i][0],
-    end: (i) => this.ranges[i][1]
-  };
+  quotaEviction;
+  get buffered() {
+    const ranges = this.ranges.map(([start, end]) => [start, end]);
+    return {
+      length: ranges.length,
+      start: (i) => ranges[i][0],
+      end: (i) => ranges[i][1]
+    };
+  }
   update(operation) {
     assert.equal(this.updating, false);
     this.updating = true;
@@ -42,6 +46,7 @@ class TestBuffer extends EventTarget {
   appendBuffer(bytes) {
     if (this.quotaFailures > 0) {
       this.quotaFailures--;
+      this.quotaEviction?.();
       throw new DOMException('Full', 'QuotaExceededError');
     }
     this.update(['append', ...bytes]);
@@ -67,17 +72,19 @@ class TestBuffer extends EventTarget {
 class TestSource extends EventTarget {
   readyState = 'closed';
   buffer = new TestBuffer();
-  static isTypeSupported(type) { return type === mime || type === other; }
+  audioBuffer = new TestBuffer();
+  static isTypeSupported(type) { return type === mime || type === other || type === audioMime; }
   open() {
     this.readyState = 'open';
     this.dispatchEvent(new Event('sourceopen'));
   }
   addSourceBuffer(type) {
     assert.ok(TestSource.isTypeSupported(type));
-    return this.buffer;
+    return type === audioMime ? this.audioBuffer : this.buffer;
   }
   endOfStream() {
     assert.equal(this.buffer.updating, false);
+    assert.equal(this.audioBuffer.updating, false);
     this.readyState = 'ended';
   }
 }
@@ -91,7 +98,7 @@ class TestVideo extends EventTarget {
 const segment = (value, initialization = false, type = mime, metadata = {}) => ({
   mime: type, initialization, bytes: Uint8Array.of(value), ...metadata
 });
-const setup = () => {
+const setup = (separateTracks = false) => {
   let source;
   let revoked = 0;
   let ended = 0;
@@ -100,7 +107,7 @@ const setup = () => {
   globalThis.MediaSource = TestSource;
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => { revoked++; };
-  const sink = createMp4Sink(video, () => { ended++; }, (error) => errors.push(error));
+  const sink = createMp4Sink(video, () => { ended++; }, (error) => errors.push(error), { separateTracks });
   return { sink, video, source, buffer: source.buffer, errors,
     get revoked() { return revoked; }, get ended() { return ended; } };
 };
@@ -310,4 +317,255 @@ test('completes an empty stream without waiting for a video ended event', () => 
     assert.equal(stream.video.src, undefined);
     assert.deepEqual(stream.errors, []);
   }
+});
+
+const videoSegment = (value, initialization = false, metadata = {}, type = mime) =>
+  segment(value, initialization, type, { track: 'video', ...metadata });
+const audioSegment = (value, initialization = false, metadata = {}) =>
+  segment(value, initialization, audioMime, { track: 'audio', ...metadata });
+
+test('routes separate tracks fairly and drains both queues before ending', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+    videoSegment(3), audioSegment(4), videoSegment(5, true, {}, other), audioSegment(6)]);
+  stream.sink.finish();
+  stream.source.open();
+  assert.deepEqual(stream.buffer.operations, [['append', 1]]);
+  stream.buffer.complete();
+  assert.deepEqual(audio.operations, [['append', 2]]);
+  audio.complete();
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.complete();
+  audio.complete();
+  assert.deepEqual(stream.buffer.operations, [['append', 1], ['append', 3], ['type', other], ['append', 5]]);
+  assert.deepEqual(audio.operations, [['append', 2], ['append', 4], ['append', 6]]);
+  assert.equal(stream.source.readyState, 'ended');
+  stream.video.dispatchEvent(new Event('ended'));
+  assert.equal(stream.ended, 1);
+  assert.deepEqual(stream.errors, []);
+});
+
+test('lets audio progress while video is ahead and preserves per-track order', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true), videoSegment(3), audioSegment(4)]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[0, 20]];
+  stream.buffer.complete();
+  audio.complete();
+  stream.sink.push([videoSegment(5), videoSegment(6), audioSegment(7)]);
+  assert.deepEqual(stream.buffer.operations, [['append', 1], ['append', 3]]);
+  assert.deepEqual(audio.operations, [['append', 2], ['append', 4], ['append', 7]]);
+  audio.complete();
+  stream.video.currentTime = 11;
+  stream.video.dispatchEvent(new Event('timeupdate'));
+  stream.buffer.complete();
+  assert.deepEqual(stream.buffer.operations, [['append', 1], ['append', 3], ['append', 5], ['append', 6]]);
+  stream.sink.stop();
+});
+
+test('waits for a common buffered run boundary before seeking', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+    videoSegment(3, false, { randomAccessTime: 2, startsRun: true }),
+    audioSegment(4, false, { randomAccessTime: 3, startsRun: true })]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[2, 4]];
+  stream.buffer.complete();
+  assert.equal(stream.video.currentTime, 0);
+  audio.ranges = [[3, 4]];
+  audio.complete();
+  assert.equal(stream.video.currentTime, 3);
+  stream.sink.stop();
+});
+
+test('crosses a confirmed audio gap only when video is also buffered', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+    videoSegment(3, false, { randomAccessTime: 0, startsRun: true }),
+    audioSegment(4, false, { randomAccessTime: 0, startsRun: true }),
+    audioSegment(5, false, { randomAccessTime: 3, startsRun: true })]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[0, 5]];
+  stream.buffer.complete();
+  audio.ranges = [[0, 1]];
+  audio.complete();
+  audio.ranges = [[0, 1], [3, 5]];
+  audio.complete();
+  stream.video.currentTime = 1;
+  stream.video.dispatchEvent(new Event('waiting'));
+  assert.equal(stream.video.currentTime, 3);
+  stream.sink.stop();
+});
+
+test('does not cross an unconfirmed video gap coinciding with an audio run start', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true), videoSegment(3),
+    audioSegment(4, false, { randomAccessTime: 3, startsRun: true })]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[0, 1], [3, 5]];
+  stream.buffer.complete();
+  audio.ranges = [[0, 1], [3, 5]];
+  audio.complete();
+  stream.video.currentTime = 1;
+  stream.video.dispatchEvent(new Event('waiting'));
+  assert.equal(stream.video.currentTime, 1);
+  stream.sink.stop();
+});
+
+test('evicts audio at its own random access boundary without removing video', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true), videoSegment(3),
+    audioSegment(4, false, { randomAccessTime: 5 })]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[0, 20]];
+  stream.buffer.complete();
+  audio.ranges = [[0, 20]];
+  audio.keyframes = [5, 20];
+  audio.complete();
+  stream.video.currentTime = 15;
+  stream.sink.push([audioSegment(5)]);
+  assert.deepEqual(audio.operations, [['append', 2], ['append', 4], ['remove', 0, 5 - 1 / 90000]]);
+  audio.complete();
+  assert.deepEqual(audio.operations.at(-1), ['append', 5]);
+  assert.deepEqual(stream.buffer.operations, [['append', 1], ['append', 3]]);
+  stream.sink.stop();
+});
+
+test('enforces the shared queue limit and validates routing atomically', () => {
+  const stream = setup(true);
+  stream.sink.push(Array.from({ length: 256 }, () => videoSegment(1, true)));
+  assert.throws(() => stream.sink.push(Array.from({ length: 257 }, () => audioSegment(2, true))),
+    /storage limits/);
+  assert.throws(() => stream.sink.push([audioSegment(2, true), segment(3, true)]), /segment track/);
+  stream.source.open();
+  stream.buffer.complete();
+  assert.deepEqual(stream.source.audioBuffer.operations, []);
+  stream.sink.stop();
+  const single = setup();
+  assert.throws(() => single.sink.push([audioSegment(2, true)]), /segment track/);
+  single.sink.stop();
+});
+
+test('fails once on either buffer error and on completion with a missing selected track', () => {
+  const failed = setup(true);
+  failed.source.open();
+  failed.sink.push([videoSegment(1, true), audioSegment(2, true), videoSegment(3)]);
+  failed.buffer.complete();
+  failed.source.audioBuffer.dispatchEvent(new Event('error'));
+  failed.source.audioBuffer.complete();
+  failed.buffer.dispatchEvent(new Event('error'));
+  assert.equal(failed.errors.length, 1);
+  assert.equal(failed.video.src, undefined);
+  assert.deepEqual(failed.buffer.operations, [['append', 1]]);
+
+  const missing = setup(true);
+  missing.source.open();
+  missing.sink.push([videoSegment(1, true), videoSegment(3)]);
+  missing.sink.finish();
+  missing.buffer.complete();
+  missing.buffer.complete();
+  assert.match(missing.errors[0].message, /selected track/);
+  assert.equal(missing.ended, 0);
+});
+
+test('requires confirmation at the start of each staggered future range', () => {
+  for (const confirmed of [false, true]) {
+    const stream = setup(true);
+    const audio = stream.source.audioBuffer;
+    stream.source.open();
+    stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+      videoSegment(3, false, { randomAccessTime: 2, startsRun: confirmed }),
+      audioSegment(4, false, { randomAccessTime: 3, startsRun: true })]);
+    stream.buffer.complete();
+    audio.complete();
+    stream.buffer.ranges = [[0, 1], [2, 5]];
+    stream.buffer.complete();
+    audio.ranges = [[0, 1], [3, 5]];
+    audio.complete();
+    stream.video.currentTime = 1;
+    stream.video.dispatchEvent(new Event('waiting'));
+    assert.equal(stream.video.currentTime, confirmed ? 3 : 1);
+    stream.sink.stop();
+  }
+});
+
+test('does not use a random access point evicted during a quota-limited append', () => {
+  const stream = setup(true);
+  const audio = stream.source.audioBuffer;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+    videoSegment(3, false, { randomAccessTime: 0 }),
+    audioSegment(4, false, { randomAccessTime: 10 })]);
+  stream.buffer.complete();
+  audio.complete();
+  stream.buffer.ranges = [[0, 20]];
+  stream.buffer.complete();
+  audio.ranges = [[6, 20]];
+  audio.keyframes = [10, 20];
+  audio.complete();
+  stream.video.currentTime = 15;
+  audio.quotaFailures = 1;
+  audio.quotaEviction = () => {
+    audio.ranges = [[12, 20]];
+    audio.keyframes = [20];
+  };
+  stream.sink.push([audioSegment(5)]);
+  assert.equal(stream.errors.length, 1);
+  assert.deepEqual(audio.operations, [['append', 2], ['append', 4]]);
+  assert.deepEqual(stream.buffer.operations, [['append', 1], ['append', 3]]);
+  assert.equal(stream.video.src, undefined);
+});
+
+test('reports a missing track at finish even when the other queue is blocked', () => {
+  for (const missingAudio of [false, true]) {
+    const stream = setup(true);
+    const audio = stream.source.audioBuffer;
+    stream.source.open();
+    const sample = missingAudio ? videoSegment : audioSegment;
+    const buffer = missingAudio ? stream.buffer : audio;
+    stream.sink.push([videoSegment(1, true), audioSegment(2, true), sample(3)]);
+    stream.buffer.complete();
+    audio.complete();
+    buffer.ranges = [[0, 20]];
+    buffer.complete();
+    stream.sink.push([sample(4)]);
+    assert.equal(buffer.updating, false);
+    stream.sink.finish();
+    assert.equal(stream.errors.length, 1);
+    assert.match(stream.errors[0].message, /selected track/);
+    assert.equal(stream.video.src, undefined);
+    assert.equal(stream.ended, 0);
+  }
+});
+
+test('counts the active append in the shared limit until updateend', () => {
+  const stream = setup(true);
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true)]);
+  stream.sink.push(Array.from({ length: 511 }, () => audioSegment(2, true)));
+  assert.throws(() => stream.sink.push([videoSegment(3)]), /storage limits/);
+  stream.buffer.complete();
+  stream.sink.push([videoSegment(3)]);
+  assert.throws(() => stream.sink.push([videoSegment(4)]), /storage limits/);
+  stream.sink.stop();
+  stream.source.audioBuffer.complete();
+  assert.deepEqual(stream.buffer.operations, [['append', 1]]);
+  assert.equal(stream.errors.length, 0);
 });

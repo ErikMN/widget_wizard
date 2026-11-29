@@ -237,6 +237,7 @@ test('emits independent initialization segments and media MIME types for separat
   const videoMime = 'video/mp4; codecs="' + config.sps.info.codec + '"';
   const audioMime = 'audio/mp4; codecs="mp4a.40.2"';
   assert.deepEqual(first.map((s) => s.mime), [videoMime, audioMime, videoMime]);
+  assert.deepEqual(first.map((s) => s.track), ['video', 'audio', 'video']);
 
   const children = (data) => {
     const boxes = [];
@@ -266,6 +267,9 @@ test('emits independent initialization segments and media MIME types for separat
 
   const [sound] = muxer.pushAudio(audioSample(0n, true));
   assert.equal(sound.mime, audioMime);
+  assert.equal(sound.track, 'audio');
+  assert.equal(sound.randomAccessTime, 0.04);
+  assert.equal(sound.startsRun, true);
   assert.equal(trackId(sound), 2);
   assert.equal(sequence(sound), 2);
   assert.equal(decodeTime(sound), 1920n);
@@ -280,6 +284,9 @@ test('emits independent initialization segments and media MIME types for separat
   assert.equal(sequence(restart[1]), 3);
   const [next] = muxer.pushAudio(audioSample(1024n));
   assert.equal(next.mime, audioMime);
+  assert.equal(next.track, 'audio');
+  assert.equal(next.randomAccessTime, 2944 / 48000);
+  assert.equal(next.startsRun, false);
   assert.equal(sequence(next), 4);
   assert.equal(decodeTime(next), 2944n);
 });

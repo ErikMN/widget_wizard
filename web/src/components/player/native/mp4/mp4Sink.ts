@@ -3,6 +3,7 @@
  * WebSocket delivery cannot be paused like an HTTP reader. Bound the
  * waiting data and end playback on overflow rather than drop samples.
  * SourceBuffer appends and removals are serialized through updateend.
+ * Separate track queues allow either buffer to progress independently.
  * See the W3C Media Source Extensions specification.
  */
 import type { Mp4Segment } from './avcMuxer';
@@ -19,28 +20,42 @@ interface QueueEntry {
   retried: boolean;
 }
 
+interface TrackBuffer {
+  readonly queue: QueueEntry[];
+  readonly randomAccessPoints: number[];
+  readonly runStarts: number[];
+  buffer?: SourceBuffer;
+  mime?: string;
+  active?: Mp4Segment;
+  hasMedia: boolean;
+}
+
+const createTrackBuffer = (): TrackBuffer => ({
+  queue: [], randomAccessPoints: [], runStarts: [], hasMedia: false
+});
+
 export const createMp4Sink = (
   video: HTMLVideoElement,
   onEnded: () => void,
-  onError: (error: unknown) => void
+  onError: (error: unknown) => void,
+  options?: { readonly separateTracks: boolean }
 ) => {
   if (typeof MediaSource === 'undefined') {
     throw new Error('MediaSource is unavailable');
   }
   const source = new MediaSource();
-  const queue: QueueEntry[] = [];
+  const videoTrack = createTrackBuffer();
+  const audioTrack = options?.separateTracks ? createTrackBuffer() : undefined;
+  const tracks = audioTrack ? [videoTrack, audioTrack] : [videoTrack];
   let queuedBytes = 0;
-  let active: Mp4Segment | undefined;
+  let queuedSegments = 0;
+  let busy: TrackBuffer | undefined;
+  let nextTrack = 0;
   let waiting = true;
-  const randomAccessPoints: number[] = [];
-  const runStarts: number[] = [];
-  let buffer: SourceBuffer | undefined;
-  let mime: string | undefined;
   let url: string | undefined;
   let stopped = false;
   let finishing = false;
   let mediaEnded = false;
-  let hasMedia = false;
 
   const revokeUrl = () => {
     if (url !== undefined) {
@@ -54,11 +69,19 @@ export const createMp4Sink = (
       return;
     }
     stopped = true;
-    queue.length = 0;
     queuedBytes = 0;
-    active = undefined;
-    randomAccessPoints.length = 0;
-    runStarts.length = 0;
+    queuedSegments = 0;
+    busy = undefined;
+    for (const track of tracks) {
+      track.queue.length = 0;
+      track.active = undefined;
+      track.randomAccessPoints.length = 0;
+      track.runStarts.length = 0;
+      track.buffer?.removeEventListener('updateend', onUpdate);
+      track.buffer?.removeEventListener('error', onBufferError);
+      track.buffer?.removeEventListener('abort', onBufferError);
+      track.buffer = undefined;
+    }
     source.removeEventListener('sourceopen', onOpen);
     source.removeEventListener('sourceclose', onClose);
     video.removeEventListener('timeupdate', pump);
@@ -66,9 +89,6 @@ export const createMp4Sink = (
     video.removeEventListener('playing', onPlaying);
     video.removeEventListener('ended', onVideoEnded);
     video.removeEventListener('error', onVideoError);
-    buffer?.removeEventListener('updateend', onUpdate);
-    buffer?.removeEventListener('error', onBufferError);
-    buffer?.removeEventListener('abort', onBufferError);
     video.pause();
     video.removeAttribute('src');
     video.load();
@@ -91,18 +111,27 @@ export const createMp4Sink = (
       onEnded();
     }
   };
-  const onUpdate = () => {
-    if (active && !active.initialization) {
-      hasMedia = true;
+  const onUpdate = (event: Event) => {
+    if (!busy || event.currentTarget !== busy.buffer) {
+      return;
     }
-    const time = active?.randomAccessTime;
-    if (time !== undefined) {
-      randomAccessPoints.push(time);
-      if (active?.startsRun) {
-        runStarts.push(time);
+    const track = busy;
+    if (track.active) {
+      if (!track.active.initialization) {
+        track.hasMedia = true;
       }
+      const time = track.active.randomAccessTime;
+      if (time !== undefined) {
+        track.randomAccessPoints.push(time);
+        if (track.active.startsRun) {
+          track.runStarts.push(time);
+        }
+      }
+      queuedBytes -= track.active.bytes.byteLength;
+      queuedSegments--;
+      track.active = undefined;
     }
-    active = undefined;
+    busy = undefined;
     pump();
   };
   const onWaiting = () => {
@@ -138,39 +167,59 @@ export const createMp4Sink = (
   /* Only a confirmed decoding run boundary authorizes a gap jump.
    * A temporary gap between reordered pictures does not.
    */
-  const advanceAcrossGap = (ranges: TimeRanges) => {
-    if (!waiting) {
+  const advanceAcrossGap = () => {
+    const videoRanges = videoTrack.buffer?.buffered;
+    const audioRanges = audioTrack?.buffer?.buffered;
+    if (!waiting || !videoRanges || (audioTrack && !audioRanges)) {
       return;
     }
-    for (let i = 0; i < ranges.length; i++) {
-      if (video.currentTime >= ranges.start(i) && video.currentTime < ranges.end(i)) {
+
+    /* Examine the first common range at or after the playhead. Do not
+     * discard a video random access point merely because audio is late.
+     */
+    let v = 0;
+    let a = 0;
+    while (v < videoRanges.length && (!audioRanges || a < audioRanges.length)) {
+      const start = audioRanges
+        ? Math.max(videoRanges.start(v), audioRanges.start(a)) : videoRanges.start(v);
+      const end = audioRanges
+        ? Math.min(videoRanges.end(v), audioRanges.end(a)) : videoRanges.end(v);
+      if (start < end && end > video.currentTime) {
+        /* Confirm each future range at its own start, even if another
+         * track begins later and determines the common range start.
+         */
+        const reachable = (track: TrackBuffer, rangeStart: number) =>
+          rangeStart <= video.currentTime ||
+          track.runStarts.some((time) => Math.abs(time - rangeStart) <= tick);
+        if (start > video.currentTime &&
+            reachable(videoTrack, videoRanges.start(v)) &&
+            (!audioTrack || (audioRanges && reachable(audioTrack, audioRanges.start(a))))) {
+          video.currentTime = start;
+        }
         return;
       }
-      const start = ranges.start(i);
-      if (start <= video.currentTime) {
-        continue;
+      if (!audioRanges || videoRanges.end(v) <= audioRanges.end(a)) {
+        v++;
+      } else {
+        a++;
       }
-      if (runStarts.some((time) => Math.abs(time - start) <= tick)) {
-        video.currentTime = start;
-      }
-      return;
     }
   };
 
   /* MSE section 5.5.9 may extend removal to the next random access
-   * point. Require an appended, still-buffered IDR behind the playhead
-   * before asking the browser to remove any played media.
+   * point. Require an appended, still-buffered random access sample
+   * behind the playhead before removing media from this track.
    */
-  const removalEnd = (ranges: TimeRanges, cutoff: number) => {
+  const removalEnd = (track: TrackBuffer, ranges: TimeRanges, cutoff: number) => {
     if (!ranges.length) {
       return undefined;
     }
     let end: number | undefined;
-    for (const point of randomAccessPoints) {
+    for (const point of track.randomAccessPoints) {
       if (point <= cutoff && point - ranges.start(0) >= 1 &&
           contains(ranges, point)) {
-        /* Stay below the IDR even if the browser rounds its timestamp
-         * down by one RTP tick. Removal can then end at that IDR.
+        /* Stay below the random access sample even if the browser
+         * rounds its timestamp down by one video clock tick.
          */
         const boundary = point - tick;
         end = end === undefined ? boundary : Math.max(end, boundary);
@@ -191,78 +240,111 @@ export const createMp4Sink = (
     pump();
   };
 
+  /* Start at most one browser operation per call. A full track must
+   * not prevent the other track from receiving its next fragment.
+   */
+  const pumpTrack = (track: TrackBuffer): boolean => {
+    const entry = track.queue[0];
+    if (!entry) {
+      return false;
+    }
+    const { segment } = entry;
+    let buffer = track.buffer;
+    if (!buffer) {
+      if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
+        throw new Error('Missing or unsupported MP4 initialization');
+      }
+      buffer = source.addSourceBuffer(segment.mime);
+      track.buffer = buffer;
+      track.mime = segment.mime;
+      buffer.addEventListener('updateend', onUpdate);
+      buffer.addEventListener('error', onBufferError);
+      buffer.addEventListener('abort', onBufferError);
+    }
+    const ranges = buffer.buffered;
+    const removeUntil = removalEnd(track, ranges, video.currentTime - BUFFER_BEHIND);
+    if (removeUntil !== undefined) {
+      buffer.remove(0, removeUntil);
+      return true;
+    }
+    if (bufferedAhead(ranges) > BUFFER_AHEAD) {
+      return false;
+    }
+    if (segment.mime !== track.mime) {
+      if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
+        throw new Error('Unsupported MP4 codec change');
+      }
+      buffer.changeType(segment.mime);
+      track.mime = segment.mime;
+    }
+    try {
+      buffer.appendBuffer(segment.bytes);
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError' ||
+          entry.retried) {
+        throw error;
+      }
+      /* Prepare append may evict coded frames before throwing. Use
+       * fresh ranges so removal cannot rely on an evicted access point.
+       */
+      const reclaimUntil = removalEnd(track, buffer.buffered, video.currentTime - QUOTA_BUFFER_BEHIND);
+      if (reclaimUntil === undefined) {
+        throw error;
+      }
+      entry.retried = true;
+      buffer.remove(0, reclaimUntil);
+      return true;
+    }
+    track.queue.shift();
+    track.active = segment;
+    return true;
+  };
+
   const pump = () => {
-    if (stopped || buffer?.updating) {
+    if (stopped || busy) {
       return;
     }
     try {
-      if (buffer) {
-        const ranges = buffer.buffered;
-        prune(randomAccessPoints, ranges);
-        prune(runStarts, ranges);
-        advanceAcrossGap(ranges);
+      for (const track of tracks) {
+        if (track.buffer) {
+          prune(track.randomAccessPoints, track.buffer.buffered);
+          prune(track.runStarts, track.buffer.buffered);
+        }
       }
+      advanceAcrossGap();
       if (mediaEnded || source.readyState !== 'open') {
         return;
       }
-      const entry = queue[0];
-      if (!entry) {
-        if (finishing) {
-          mediaEnded = true;
-          if (!hasMedia) {
+      if (finishing && audioTrack) {
+        /* No more samples can arrive. Detect a missing track even if
+         * the other track cannot drain while playback is stalled.
+         */
+        const hasSamples = (track: TrackBuffer) =>
+          track.hasMedia || track.queue.some((entry) => !entry.segment.initialization);
+        if (hasSamples(videoTrack) !== hasSamples(audioTrack)) {
+          throw new Error('Missing MP4 media for a selected track');
+        }
+      }
+      if (finishing && queuedSegments === 0) {
+        mediaEnded = true;
+        if (!videoTrack.hasMedia) {
+          onVideoEnded();
+        } else {
+          source.endOfStream();
+          if (video.ended) {
             onVideoEnded();
-          } else if (buffer) {
-            source.endOfStream();
-            if (video.ended) {
-              onVideoEnded();
-            }
           }
         }
         return;
       }
-      const { segment } = entry;
-      if (!buffer) {
-        if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
-          throw new Error('Missing or unsupported MP4 initialization');
+      for (let i = 0; i < tracks.length; i++) {
+        const index = (nextTrack + i) % tracks.length;
+        if (pumpTrack(tracks[index])) {
+          busy = tracks[index];
+          nextTrack = (index + 1) % tracks.length;
+          return;
         }
-        buffer = source.addSourceBuffer(segment.mime);
-        mime = segment.mime;
-        buffer.addEventListener('updateend', onUpdate);
-        buffer.addEventListener('error', onBufferError);
-        buffer.addEventListener('abort', onBufferError);
       }
-      const ranges = buffer.buffered;
-      const removeUntil = removalEnd(ranges, video.currentTime - BUFFER_BEHIND);
-      if (removeUntil !== undefined) {
-        buffer.remove(0, removeUntil);
-        return;
-      }
-      /* Count actual buffered media, not the time spanned by gaps. */
-      if (bufferedAhead(ranges) > BUFFER_AHEAD) {
-        return;
-      }
-      if (segment.mime !== mime) {
-        if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
-          throw new Error('Unsupported MP4 codec change');
-        }
-        buffer.changeType(segment.mime);
-        mime = segment.mime;
-      }
-      try {
-        buffer.appendBuffer(segment.bytes);
-      } catch (error) {
-        const reclaimUntil = removalEnd(ranges, video.currentTime - QUOTA_BUFFER_BEHIND);
-        if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError' ||
-            entry.retried || reclaimUntil === undefined) {
-          throw error;
-        }
-        entry.retried = true;
-        buffer.remove(0, reclaimUntil);
-        return;
-      }
-      queue.shift();
-      queuedBytes -= segment.bytes.byteLength;
-      active = segment;
     } catch (error) {
       fail(error);
     }
@@ -273,14 +355,28 @@ export const createMp4Sink = (
       throw new Error('MP4 sink is closed');
     }
     const bytes = segments.reduce((sum, segment) => sum + segment.bytes.byteLength, 0);
-    if (queuedBytes + (active?.bytes.byteLength ?? 0) + bytes > MAX_PENDING_BYTES ||
-        queue.length + (active ? 1 : 0) + segments.length > MAX_PENDING_SEGMENTS) {
+    if (queuedBytes + bytes > MAX_PENDING_BYTES ||
+        queuedSegments + segments.length > MAX_PENDING_SEGMENTS) {
       throw new Error('MP4 append queue exceeds storage limits');
     }
-    for (const segment of segments) {
-      queue.push({ segment, retried: false });
+    /* Validate the whole batch before modifying either queue. */
+    const destinations = segments.map((segment) => {
+      if (!audioTrack && segment.track === undefined) {
+        return videoTrack;
+      }
+      if (audioTrack && segment.track === 'video') {
+        return videoTrack;
+      }
+      if (audioTrack && segment.track === 'audio') {
+        return audioTrack;
+      }
+      throw new Error('Unexpected MP4 segment track');
+    });
+    for (let i = 0; i < segments.length; i++) {
+      destinations[i].queue.push({ segment: segments[i], retried: false });
     }
     queuedBytes += bytes;
+    queuedSegments += segments.length;
     pump();
   };
 
