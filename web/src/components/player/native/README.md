@@ -193,8 +193,28 @@ must not overlap; gaps between runs remain intact. Later samples must
 not precede the origin. The caller needs a new muxer for a new session
 or seek.
 
-The muxer also reports the media timestamps of IDR pictures and
-identifies decoding-run boundaries for the buffer manager.
+For combined AVC and AAC, `mp4/mp4MediaOrigin.ts` chooses the earliest
+initial decode or presentation time after applying the RTCP audio
+offset. The two track origins use their own timescales. Conversion
+rounds down, introducing less than one additional tick in the converted
+clock. The origin remains fixed across decoding runs.
+
+The muxer owns a copy of the AAC settings and common origin. It emits
+both track descriptions before the first video fragment and requires
+that initialization before accepting audio. Both tracks share one
+fragment sequence while retaining independent decode intervals.
+Video restarts repeat both track descriptions without resetting the
+muxer's audio clock. The caller orders input within each track and
+retains initial audio until video initialization. The muxer does not
+buffer or resynchronize samples.
+
+Only video IDR pictures report random access times and decoding-run
+boundaries for the buffer manager. This does not guarantee uninterrupted
+browser decoding: MSE section 5.5.8 can reset random access requirements
+for all tracks in a SourceBuffer after a decode timestamp discontinuity.
+Buffered ranges can also reflect the intersection of the track ranges.
+Combined playback requires a suitable sink and browser validation before
+integration.
 
 `mp4/mp4Sink.ts` serializes pushed segments through SourceBuffer.
 The WebSocket producer cannot wait for the playhead, so the sink

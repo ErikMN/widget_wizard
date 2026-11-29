@@ -1,10 +1,14 @@
-/* AVC fragment production for one continuous media timeline.
+/* AVC and optional AAC fragment production for one continuous media timeline.
  *
  * The track timeline supplies decode order and run boundaries. Keep one
  * media origin and sequence counter across runs. Emit initialization
  * before the first picture of every run, including decoder restarts
  * without a parameter set change.
  */
+import type { AacFormat } from '../rtsp/aac/aacFormat';
+import type { AacTrackSample } from '../rtsp/aac/aacTrackTiming';
+import type { Mp4MediaOrigin } from './mp4MediaOrigin';
+import { createAacMediaSegment } from './aacMediaSegment';
 import type { H264TrackSample } from '../rtsp/h264/h264TrackTiming';
 import type { H264Configuration } from '../rtsp/h264/h264Configuration';
 import { createAvcInitialization } from './avcInitialization';
@@ -20,11 +24,25 @@ export interface Mp4Segment {
   readonly startsRun?: boolean;
 }
 
-export const createAvcMuxer = () => {
+/* With audio, the caller establishes a common origin before muxing and
+ * submits the first video sample before any audio. Both tracks share
+ * initialization and fragment sequence numbers, not decode clocks.
+ */
+export const createAvcMuxer = (audio?: {
+  readonly format: AacFormat;
+  readonly origin: Mp4MediaOrigin;
+}) => {
+  /* Own the fixed track settings for every initialization segment. */
+  const audioFormat = audio ? {
+    ...audio.format,
+    audioSpecificConfig: new Uint8Array(audio.format.audioSpecificConfig)
+  } : undefined;
+  const audioOrigin = audio ? { ...audio.origin } : undefined;
   let configuration: H264Configuration | undefined;
   let mime: string | undefined;
   let origin: number | undefined;
   let decodeEnd: number | undefined;
+  let audioDecodeEnd: bigint | undefined;
   let sequence = 1;
 
   const push = (sample: H264TrackSample): Mp4Segment[] => {
@@ -41,8 +59,9 @@ export const createAvcMuxer = () => {
          (!sample.startsRun && sample.decodeTimestamp !== decodeEnd))) {
       throw new Error('Inconsistent MP4 AVC decode time');
     }
-    const nextOrigin = origin ?? Math.min(sample.presentationTimestamp, sample.decodeTimestamp);
-    const initialization = sample.startsRun ? createAvcInitialization(next) : undefined;
+    const nextOrigin = origin ?? audioOrigin?.video ??
+      Math.min(sample.presentationTimestamp, sample.decodeTimestamp);
+    const initialization = sample.startsRun ? createAvcInitialization(next, audioFormat) : undefined;
     const nextMime = initialization?.mime ?? mime;
     if (!nextMime) {
       throw new Error('Missing MP4 AVC initialization');
@@ -70,5 +89,27 @@ export const createAvcMuxer = () => {
     return output;
   };
 
-  return { push, readOrigin: () => origin };
+  const pushAudio = (sample: AacTrackSample): Mp4Segment[] => {
+    if (!audioFormat || !audioOrigin || !mime) {
+      throw new Error('Missing MP4 AAC initialization');
+    }
+    const timestamp = sample.decodeTimestamp;
+    if (timestamp < 0n || sample.unit.duration !== audioFormat.frameDuration ||
+        (audioDecodeEnd !== undefined &&
+          (timestamp < audioDecodeEnd ||
+           (!sample.unit.discontinuity && timestamp !== audioDecodeEnd)))) {
+      throw new Error('Inconsistent MP4 AAC decode time');
+    }
+    const decodeTime = timestamp - audioOrigin.audio;
+    const duration = BigInt(sample.unit.duration);
+    if (decodeTime < 0n || decodeTime + duration > 0xffffffffffffffffn) {
+      throw new Error('MP4 AAC sample exceeds media timeline bounds');
+    }
+    const bytes = createAacMediaSegment(sample.unit, sequence, decodeTime);
+    audioDecodeEnd = timestamp + duration;
+    sequence++;
+    return [{ mime, initialization: false, bytes }];
+  };
+
+  return { push, pushAudio, readOrigin: () => origin };
 };
