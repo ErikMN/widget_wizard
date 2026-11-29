@@ -27,6 +27,9 @@ export interface StreamMetrics {
   readonly bufferAhead?: number;
   readonly startupTime?: number;
   readonly uptime?: number;
+  readonly receivedBytes?: number;
+  readonly receiveRate?: number;
+  readonly audioEncoding?: string;
 }
 
 /* Times are in seconds. The current time is relative to the range start. */

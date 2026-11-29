@@ -169,10 +169,20 @@ Old data is removed in intervals of at least one second.
 If an append exceeds the buffer quota, older played media is reclaimed
 while retaining five seconds behind the playhead, and the append is
 retried once. These limits are not a guarantee of fixed memory use.
+The browser may extend removal to the next random access point.
+HTTP playback does not inspect MP4 keyframe positions.
+If removal makes the current position in a previously buffered range
+unplayable, stop with a terminal error rather than retry the append
+or wait for a stall. Long GOPs can still interrupt playback; safe
+keyframe-aware removal is only available in the native RTP path.
+See [MSE coded frame removal](https://www.w3.org/TR/media-source-2/#sourcebuffer-coded-frame-removal).
 
 Stopping aborts the request and pending operations, detaches the source
-and revokes the object URL. Stream completion and connection failures notify
-the bounded retry policy. A 30-second progress deadline also covers
+and revokes the object URL. HTTP MP4 is treated as live playback: response
+EOF releases the reader and stops playback before notifying the bounded
+retry policy. Remaining buffered media is discarded rather than drained.
+Connection failures also notify the retry policy.
+A 30-second progress deadline also covers
 connection startup, MediaSource operations and stalled reads.
 Invalid responses, unsupported media types,
 decoding errors and unrecoverable buffer errors require manual refresh.

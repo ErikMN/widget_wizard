@@ -69,7 +69,11 @@ const bufferAhead = (buffered: TimeRanges, time: number): number => {
 export const startHttpMp4Stream = (
   video: HTMLVideoElement,
   src: string,
-  onEnded: (retry: boolean) => void
+  onEnded: (retry: boolean) => void,
+  metrics?: {
+    readonly onMime: (mime: string) => void;
+    readonly onBytes: (bytes: number) => void;
+  }
 ): (() => void) => {
   const controller = new AbortController();
   const { signal } = controller;
@@ -77,7 +81,6 @@ export const startHttpMp4Stream = (
   let objectUrl: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastTime = video.currentTime;
-  let completed = false;
 
   const revokeUrl = () => {
     if (objectUrl !== undefined) {
@@ -102,7 +105,7 @@ export const startHttpMp4Stream = (
   };
 
   const fail = (error: unknown, retry = false) => {
-    if (!signal.aborted && !completed) {
+    if (!signal.aborted) {
       console.error('HTTP MP4 playback failed:', error);
       stop();
       onEnded(retry);
@@ -118,7 +121,7 @@ export const startHttpMp4Stream = (
     );
   };
   const progress = () => {
-    if (!completed && video.currentTime > lastTime) {
+    if (video.currentTime > lastTime) {
       lastTime = video.currentTime;
       armDeadline();
     }
@@ -151,6 +154,7 @@ export const startHttpMp4Stream = (
       throw new Error(`Unsupported HTTP MP4 media type: ${mime}`);
     }
 
+    metrics?.onMime(mime);
     const reader = response.body.getReader();
     try {
       const source = new MediaSource();
@@ -165,6 +169,23 @@ export const startHttpMp4Stream = (
       signal.throwIfAborted();
       const buffer = source.addSourceBuffer(mime);
 
+      /* MSE may extend removal to the next random access point.
+       * HTTP MP4 does not expose those positions to this reader.
+       */
+      const removePlayed = async (end: number) => {
+        const time = video.currentTime;
+        const ahead = bufferAhead(buffer.buffered, time);
+        await waitForEvent(buffer, 'updateend', signal, () => {
+          buffer.remove(0, end);
+        });
+        signal.throwIfAborted();
+        const currentTime = video.currentTime;
+        if (ahead > 0 && currentTime >= time && currentTime < time + ahead &&
+            bufferAhead(buffer.buffered, currentTime) === 0) {
+          throw new Error('HTTP MP4 buffer removal reached the playhead');
+        }
+      };
+
       while (!signal.aborted) {
         /* Do not accumulate media indefinitely if playback cannot keep up. */
         while (bufferAhead(buffer.buffered, video.currentTime) > BUFFER_AHEAD) {
@@ -177,9 +198,7 @@ export const startHttpMp4Stream = (
           buffer.buffered.length &&
           removeUntil - buffer.buffered.start(0) >= 1
         ) {
-          await waitForEvent(buffer, 'updateend', signal, () => {
-            buffer.remove(0, removeUntil);
-          });
+          await removePlayed(removeUntil);
         }
 
         signal.throwIfAborted();
@@ -194,14 +213,10 @@ export const startHttpMp4Stream = (
         }
         signal.throwIfAborted();
         if (chunk.done) {
-          source.endOfStream();
-          completed = true;
-          clearTimeout(timer);
-          video.removeEventListener('timeupdate', progress);
-          onEnded(true);
-          return;
+          break;
         }
         if (chunk.value.byteLength > 0) {
+          metrics?.onBytes(chunk.value.byteLength);
           const append = () =>
             waitForEvent(buffer, 'updateend', signal, () => {
               buffer.appendBuffer(chunk.value);
@@ -221,15 +236,21 @@ export const startHttpMp4Stream = (
             }
 
             /* Reclaim older played media once before retrying the same chunk. */
-            await waitForEvent(buffer, 'updateend', signal, () => {
-              buffer.remove(0, reclaimUntil);
-            });
+            await removePlayed(reclaimUntil);
             await append();
           }
         }
       }
     } finally {
       reader.releaseLock();
+    }
+
+    /* HTTP MP4 is live playback. Discard the remaining buffered media
+     * before reporting completion and allowing a fresh connection.
+     */
+    if (!signal.aborted) {
+      stop();
+      onEnded(true);
     }
   };
 
