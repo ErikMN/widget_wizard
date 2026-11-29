@@ -79,7 +79,7 @@ before(async () => {
   const createTestServer = (native, audio) => createServer({
     configFile: false,
     define: {
-      'import.meta.env.VITE_NATIVE_RTP_H264': JSON.stringify(native ? '1' : '0'),
+      'import.meta.env.VITE_NATIVE_RTP_H264': native === undefined ? 'undefined' : JSON.stringify(native ? '1' : '0'),
       'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': audio === undefined ? 'undefined' : JSON.stringify(audio ? '1' : '0')
     },
     server: { middlewareMode: true, ws: false, hmr: false },
@@ -157,7 +157,7 @@ before(async () => {
   });
   server = await createTestServer(false);
   nativeServer = await createTestServer(true, false);
-  nativeAudioServer = await createTestServer(true);
+  nativeAudioServer = await createTestServer();
   React = await import('react');
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
@@ -500,7 +500,7 @@ test('native images report dimensions and MP4 reports an additional live timelin
   }
 });
 
-test('opts in to native H.264 video and cleans up replaced playback requests', () => {
+test('supports explicit native video-only testing and cleans up replaced playback requests', () => {
   const current = mount('RTP_H264', NativePlaybackArea);
   const first = globalThis.__h264Playback;
   assert.equal(first.video, current.ref.current);
@@ -532,7 +532,7 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
   assert.equal(current.ref.current, null);
 });
 
-test('requests native AAC by default and reports the muted initial volume', () => {
+test('uses native H.264 with optional AAC when neither testing flag is set', () => {
   const current = mount('RTP_H264', NativeAudioPlaybackArea);
   const stream = globalThis.__h264Playback;
   assert.equal(stream.options.audio, true);
@@ -602,7 +602,7 @@ test('does not apply native audio testing defaults to other playback formats', (
   assert.equal(new URL(globalThis.__jpegPlayback.urls.url).searchParams.has('audio'), false);
 });
 
-test('keeps native audio opt-in separate from legacy playback', () => {
+test('keeps explicit audio parameters unchanged in the upstream comparison route', () => {
   const current = mount('RTP_H264');
   const request = { ...current.props.request, parameters: { audio: '1', camera: '2' } };
   current.rerender({ request });
