@@ -228,26 +228,12 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       ? { display: 'none' }
       : undefined;
 
-  /* Default to Infinity for live formats without a known duration so LIVE can show immediately */
-  const initialDuration =
-    format !== 'JPEG' && (duration === undefined || duration === 0)
+  /* Derive the duration from the active request, not a previous stream. */
+  const totalDuration = videoProperties?.timeline
+    ? duration ?? videoProperties.timeline.end ?? Infinity
+    : format !== 'JPEG' && (duration === undefined || duration === 0)
       ? Infinity
       : duration;
-
-  const [totalDuration, setTotalDuration] = useState(initialDuration);
-
-  /* When switching from JPEG (still image) to a live format, ensure totalDuration
-   * becomes Infinity so the LIVE indicator is enabled even if no duration/range
-   * has been reported yet.
-   */
-  useEffect(() => {
-    if (
-      format !== 'JPEG' &&
-      (totalDuration === undefined || totalDuration === 0)
-    ) {
-      setTotalDuration(Infinity);
-    }
-  }, [format]);
 
   const __mediaTimeline = useRef({
     startDateTime: startTime ? DateTime.fromISO(startTime) : undefined
@@ -266,17 +252,13 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   });
 
   useEffect(() => {
-    if (videoProperties === undefined) {
+    if (!videoProperties?.timeline || videoProperties.el === null) {
+      setProgress({ playedFraction: 0, bufferedFraction: 0, counter: '' });
       return;
     }
     const { el, timeline } = videoProperties;
-    if (el === null || timeline === undefined) {
-      return;
-    }
-
     const start = timeline.start ?? 0;
-    const __duration = duration ?? timeline.end ?? Infinity;
-    setTotalDuration(__duration);
+    const __duration = totalDuration ?? Infinity;
 
     const updateProgress = () => {
       const played = start + timeline.readCurrentTime();
@@ -319,7 +301,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     // Use polling when not a media element
     const id = setInterval(updateProgress, 1000);
     return () => clearInterval(id);
-  }, [videoProperties, duration, startTime]);
+  }, [videoProperties, totalDuration, startTime]);
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
