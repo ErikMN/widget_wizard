@@ -888,3 +888,26 @@ test('keeps the mute button and slider available in both audio states', () => {
   assert.equal(view.queryByRole('slider'), null);
   view.unmount();
 });
+
+test('reports actual mute state and discards audio statistics when a new attempt replaces it', () => {
+  const current = mount('RTP_H264', { camera: '2', audio: '1' });
+  const stream = globalThis.__h264Playback;
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  stream.options.onTransportMetrics(() => ({ rtpPackets: 12 }));
+  stream.options.onAudioSelected(true);
+  stream.options.onAudioMetrics(() => ({ audioEncoding: 'AAC-LC', audioSampleRate: 48000 }));
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  const read = current.reports[0].readMetrics;
+  assert.deepEqual(read(), {
+    rtpPackets: 12, audioEncoding: 'AAC-LC', audioSampleRate: 48000, audioMuted: true
+  });
+  stream.video.muted = false;
+  assert.equal(read().audioMuted, false);
+  stream.options.onTransportMetrics(() => ({ rtpPackets: 1 }));
+  stream.options.onAudioSelected(false);
+  assert.deepEqual(read(), { rtpPackets: 1 });
+  current.view.unmount();
+  assert.deepEqual(read(), {});
+});

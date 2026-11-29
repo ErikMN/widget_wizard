@@ -45,7 +45,11 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       let reportedTimeline: PlaybackTimeline | undefined;
       let metrics: StreamMetrics = {};
       let readTransport: (() => StreamMetrics) | undefined;
-      const readMetrics = () => ({ ...metrics, ...readTransport?.() });
+      let readAudio: (() => StreamMetrics) | undefined;
+      const readMetrics = () => ended ? {} : {
+        ...metrics, ...readTransport?.(), ...readAudio?.(),
+        ...(hasAudio ? { audioMuted: video.muted } : {})
+      };
       const report = () => {
         if (ended || !playing || !video.videoWidth || !video.videoHeight ||
             (width === video.videoWidth && height === video.videoHeight &&
@@ -69,6 +73,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         ended = true;
         metrics = {};
         readTransport = undefined;
+        readAudio = undefined;
         video.removeEventListener('playing', onVideoPlaying);
         video.removeEventListener('resize', report);
       };
@@ -110,7 +115,13 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
           onTransportMetrics: (read) => {
             if (!ended) {
               readTransport = read;
+              readAudio = undefined;
               metrics = {};
+            }
+          },
+          onAudioMetrics: (read) => {
+            if (!ended) {
+              readAudio = read;
             }
           },
           onMetrics: (update) => {

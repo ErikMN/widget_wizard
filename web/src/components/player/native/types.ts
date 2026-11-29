@@ -33,6 +33,12 @@ export interface StreamMetrics {
   readonly rtpPackets?: number;
   readonly sequenceGaps?: number;
   readonly reconnectAttempts?: number;
+  readonly videoProfile?: string;
+  readonly videoLevel?: string;
+  readonly audioSampleRate?: number;
+  readonly audioChannels?: number;
+  readonly audioBitrate?: number;
+  readonly audioMuted?: boolean;
 }
 
 /* Times are in seconds. The current time is relative to the range start. */
