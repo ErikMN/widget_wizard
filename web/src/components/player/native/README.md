@@ -260,8 +260,12 @@ automatic replay. Include audio and video of unequal duration.
 ### MP4 fragment benchmark
 
 Run `node benchmarks/mp4Fragments.mjs` from the `web` directory.
-The benchmark measures single-sample MP4 fragment generation with
-prebuilt synthetic audio and video payloads.
+The benchmark measures the complete AVC and AAC sample writers, including
+NAL length prefixes and MP4 fragment assembly, with prebuilt synthetic
+payloads. Video samples contain four NAL units and exercise zero, positive
+and negative composition offsets. The payloads are not decodable media.
+Use this benchmark version on both revisions; results from the earlier
+workload with a prebuilt mdat box are not directly comparable.
 It warms up each workload and reports the median of seven runs.
 Compare revisions on the same machine and Node.js version.
 It does not measure browser decoding, camera latency or overall player
