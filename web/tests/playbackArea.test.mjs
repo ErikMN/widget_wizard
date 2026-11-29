@@ -467,7 +467,8 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
     videoHeight: { value: 720 }
   });
   testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720, readMetrics: current.reports[0].readMetrics }]);
+  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720, readMetrics: current.reports[0].readMetrics,
+    timeline: current.reports[0].timeline }]);
 
   current.rerender({ request: { ...current.props.request } });
   assert.equal(globalThis.__h264Playback, first);
@@ -498,14 +499,16 @@ test('opts in to native AAC playback and reports the muted initial volume', () =
     videoHeight: { value: 720, configurable: true }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0, readMetrics: current.reports[0].readMetrics }]);
+  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0, readMetrics: current.reports[0].readMetrics,
+    timeline: current.reports[0].timeline }]);
 
   stream.video.muted = false;
   stream.video.volume = 0.35;
   Object.defineProperty(stream.video, 'videoWidth', { value: 1920 });
   testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
   assert.deepEqual(current.reports.at(-1),
-    { el: stream.video, width: 1920, height: 720, volume: 0.35, readMetrics: current.reports[0].readMetrics });
+    { el: stream.video, width: 1920, height: 720, volume: 0.35, readMetrics: current.reports[0].readMetrics,
+      timeline: current.reports[0].timeline });
   assert.equal(globalThis.__h264Playback, stream);
 
   current.rerender({ request: { ...current.props.request, refresh: 1 } });
@@ -530,7 +533,8 @@ test('honors explicit audio parameters on native H.264 requests', () => {
     videoWidth: { value: 640 }, videoHeight: { value: 480 }
   });
   testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics }]);
+  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics,
+    timeline: current.reports[0].timeline }]);
   current.view.unmount();
 
   const explicit = mount('RTP_H264', NativePlaybackArea);
@@ -702,4 +706,39 @@ test('forwards opt-in command retries to both native RTSP formats', () => {
   assert.equal(globalThis.__h264Playback.options.autoRetry, true);
   current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
   assert.equal(globalThis.__jpegPlayback.autoRetry, true);
+});
+
+test('reports an open-ended live timeline for native H.264 with and without audio', () => {
+  for (const Component of [NativePlaybackArea, NativeAudioPlaybackArea]) {
+    const current = mount('RTP_H264', Component);
+    const stream = globalThis.__h264Playback;
+    Object.defineProperties(stream.video, {
+      videoWidth: { value: 640, configurable: true },
+      videoHeight: { value: 480 }
+    });
+    assert.equal(stream.options.onRecordingClock, undefined);
+    stream.video.currentTime = 2;
+    testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+    const timeline = current.reports[0].timeline;
+    assert.equal(timeline.start, undefined);
+    assert.equal(timeline.end, undefined);
+    assert.equal(timeline.readCurrentTime(), 2);
+    stream.video.currentTime = 3;
+    assert.equal(timeline.readCurrentTime(), 3);
+    Object.defineProperty(stream.video, 'videoWidth', { value: 1280 });
+    testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
+    assert.equal(current.reports[1].timeline, timeline);
+
+    current.rerender({ request: { ...current.props.request, refresh: 1 } });
+    const next = globalThis.__h264Playback;
+    assert.equal(stream.stopped, true);
+    Object.defineProperties(next.video, {
+      videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    });
+    testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
+    const replacement = current.reports.at(-1).timeline;
+    assert.notEqual(replacement, timeline);
+    assert.equal(replacement.readCurrentTime(), 0);
+    current.view.unmount();
+  }
 });
