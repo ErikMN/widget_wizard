@@ -90,7 +90,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       };
       const stop = startH264VideoStream(
         video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
-        { audio, onRecordingClock: recording ? onRecordingClock : undefined }
+        { audio, recording, onRecordingClock: recording ? onRecordingClock : undefined }
       );
       return () => {
         detach();
