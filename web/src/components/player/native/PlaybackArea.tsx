@@ -101,8 +101,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       );
     }
 
-    /* Explicit opt-in for testing native playback on physical devices. */
-    if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 === '1') {
+    if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 !== '0') {
       const audio = parameters.audio === '1' ||
         (parameters.audio === undefined && import.meta.env.VITE_NATIVE_RTP_H264_AUDIO !== '0');
       const streamParameters = { ...parameters, audio: parameters.audio ?? (audio ? '1' : '0') };
@@ -131,7 +130,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       );
     }
 
-    /* Keep upstream playback as the default until feature parity. */
+    /* Retain upstream playback for comparison until device acceptance is complete. */
     return (
       <LegacyPlaybackArea
         key={play && host ? JSON.stringify(request) : undefined}

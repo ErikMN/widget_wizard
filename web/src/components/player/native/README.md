@@ -15,7 +15,7 @@ Each playback component owns its connection and cleanup.
 | --- | --- | --- | --- |
 | `MP4_H264` | HTTP MP4 | Video | Native |
 | `MP4_AV1` | HTTP MP4 | Video | Native |
-| `RTP_H264` | RTSP over WebSocket | Video | Axis |
+| `RTP_H264` | RTSP over WebSocket | Video | Native |
 | `RTP_JPEG` | RTSP over WebSocket | Canvas | Native |
 | `MJPEG` | HTTP MJPEG | Image | Native |
 | `JPEG` | HTTP still image | Image | Native |
@@ -24,11 +24,11 @@ The format identifiers, media element types and request settings are defined
 in `types.ts`. The five original format identifiers remain compatible with
 saved settings; `MP4_AV1` is new.
 
-RTSP H.264 still uses the Axis playback area by default.
-For physical-device testing, run `VITE_NATIVE_RTP_H264=1 yarn start`
-from the configured web development environment, or use
-`VITE_NATIVE_RTP_H264=1 yarn build` for a test deployment.
+All formats use native playback by default.
+Run `yarn start` from the configured web development environment,
+or `yarn build` for a test deployment.
 Select RTP H.264 in the player. Native H.264 requests audio by default.
+Set `VITE_NATIVE_RTP_H264=0` to use upstream H.264 for comparison.
 Set `VITE_NATIVE_RTP_H264_AUDIO=0` to test video-only playback.
 An explicit VAPIX audio parameter takes precedence over this flag.
 If no supported AAC track is advertised, continue with video only.
@@ -39,9 +39,8 @@ an already initialized stream.
 When an audio track is selected, the volume slider becomes available.
 The video starts muted to allow autoplay, then attempts to restore the preferred volume.
 Recording playback and native measurements need device validation.
-Unset both variables for normal
-playback and release builds.
-`legacyPlaybackProperties.ts` adapts its reports to the player's own
+Unset both variables for normal playback and release builds.
+`legacyPlaybackProperties.ts` adapts upstream reports to the player's own
 `PlaybackProperties` type. The rest of the player does not access the
 Axis pipelines.
 
@@ -410,7 +409,7 @@ whereas the multicast examples include it. The generic AAC parser
 requires this parameter by default. The VAPIX playback path explicitly
 allows its omission, but still validates the AAC-hbr mode, AU header
 layout and decoder configuration. A conflicting streamtype is rejected.
-The legacy route remains active by default until native playback
+The upstream comparison route remains available until native playback
 has passed the device and browser checks below.
 
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
@@ -815,14 +814,14 @@ the upstream and native RTP H.264 runs. From the configured development
 environment in `web`, run the upstream baseline:
 
 ```sh
-VITE_NATIVE_RTP_H264=0 VITE_NATIVE_RTP_H264_AUDIO=0 yarn start
+VITE_NATIVE_RTP_H264=0 yarn start
 ```
 
 Then restart with native video, with or without AAC:
 
 ```sh
-VITE_NATIVE_RTP_H264=1 VITE_NATIVE_RTP_H264_AUDIO=0 yarn start
-VITE_NATIVE_RTP_H264=1 VITE_NATIVE_RTP_H264_AUDIO=1 yarn start
+VITE_NATIVE_RTP_H264_AUDIO=0 yarn start
+yarn start
 ```
 
 Run one command at a time. Use a device configured for supported AAC
@@ -863,9 +862,8 @@ or device compatibility by themselves.
 
 The archived [Axis v13.3.3 source](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3)
 is the comparison baseline. Retain upstream copyright and MIT notices
-when adapting code. After the full checks and device acceptance pass,
-make native H.264 the default, remove the legacy adapter and both
-streaming dependencies, regenerate the lockfile with Yarn and run
-the full checks again. Keep the upstream route until it is no longer
-needed for comparison.
+when adapting code. After the default native configuration passes
+device acceptance, remove the legacy adapter and both streaming
+dependencies, regenerate the lockfile with Yarn and run the full checks
+again. Keep the upstream route until it is no longer needed for comparison.
 
