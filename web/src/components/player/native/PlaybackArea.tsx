@@ -100,14 +100,17 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       );
     }
 
-    /* Explicit opt-in for testing native video on physical devices. */
+    /* Explicit opt-in for testing native playback on physical devices. */
     if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 === '1') {
+      const audio = parameters.audio === '1' ||
+        (parameters.audio === undefined && import.meta.env.VITE_NATIVE_RTP_H264_AUDIO === '1');
+      const streamParameters = { ...parameters, audio: parameters.audio ?? (audio ? '1' : '0') };
       const urls = play
         ? getStreamUrls(
             host,
             secure ?? (window.location.protocol === 'https:'),
             format,
-            parameters,
+            streamParameters,
             refresh
           )
         : undefined;
@@ -117,6 +120,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
           key={urls ? JSON.stringify(request) : format}
           ref={ref as React.Ref<HTMLVideoElement>}
           urls={urls?.transport === 'rtsp' ? urls : undefined}
+          audio={audio}
           offset={offset}
           onPlaying={onPlaying}
           onEnded={onEnded}

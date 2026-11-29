@@ -10,6 +10,8 @@ let testing;
 let PlaybackArea;
 let nativeServer;
 let NativePlaybackArea;
+let nativeAudioServer;
+let NativeAudioPlaybackArea;
 
 const legacyModule = `
 import React from 'react';
@@ -43,8 +45,8 @@ export const startJpegStream = (canvas, urls, offset, onPlaying, onEnded) => {
 `;
 
 const h264Module = `
-export const startH264VideoStream = (video, urls, offset, onEnded) => {
-  const stream = { video, urls, offset, onEnded, stopped: false };
+export const startH264VideoStream = (video, urls, offset, onEnded, options) => {
+  const stream = { video, urls, offset, onEnded, options, stopped: false };
   globalThis.__h264Playback = stream;
   return () => { stream.stopped = true; };
 };
@@ -73,9 +75,12 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  const createTestServer = (native) => createServer({
+  const createTestServer = (native, audio = false) => createServer({
     configFile: false,
-    define: { 'import.meta.env.VITE_NATIVE_RTP_H264': JSON.stringify(native ? '1' : '0') },
+    define: {
+      'import.meta.env.VITE_NATIVE_RTP_H264': JSON.stringify(native ? '1' : '0'),
+      'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': JSON.stringify(audio ? '1' : '0')
+    },
     server: { middlewareMode: true, ws: false, hmr: false },
     /* Keep the legacy player import inside Vite so the test mock can resolve it. */
     ssr: { noExternal: ['media-stream-player'] },
@@ -116,12 +121,16 @@ before(async () => {
   });
   server = await createTestServer(false);
   nativeServer = await createTestServer(true);
+  nativeAudioServer = await createTestServer(true, true);
   React = await import('react');
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
     '/src/components/player/native/PlaybackArea.tsx'
   ));
   ({ PlaybackArea: NativePlaybackArea } = await nativeServer.ssrLoadModule(
+    '/src/components/player/native/PlaybackArea.tsx'
+  ));
+  ({ PlaybackArea: NativeAudioPlaybackArea } = await nativeAudioServer.ssrLoadModule(
     '/src/components/player/native/PlaybackArea.tsx'
   ));
 });
@@ -135,6 +144,7 @@ afterEach(() => {
 });
 
 after(async () => {
+  await nativeAudioServer?.close();
   await nativeServer?.close();
   await server?.close();
   dom?.window.close();
@@ -449,6 +459,8 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
   assert.equal(first.video.tagName, 'VIDEO');
   assert.equal(first.offset, 5);
   assert.equal(new URL(first.urls.url).searchParams.get('videocodec'), 'h264');
+  assert.equal(first.options.audio, false);
+  assert.equal(new URL(first.urls.url).searchParams.get('audio'), '0');
   assert.equal(globalThis.__legacyPlaybackProps, undefined);
   Object.defineProperties(first.video, {
     videoWidth: { value: 1280 },
@@ -469,4 +481,122 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
   assert.equal(next.stopped, true);
   current.view.unmount();
   assert.equal(current.ref.current, null);
+});
+
+test('opts in to native AAC playback and reports the muted initial volume', () => {
+  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const stream = globalThis.__h264Playback;
+  assert.equal(stream.options.audio, true);
+  const url = new URL(stream.urls.url);
+  assert.equal(url.searchParams.get('audio'), '1');
+  assert.equal(url.searchParams.get('camera'), '2');
+  assert.equal(current.props.request.parameters.audio, undefined);
+  assert.equal(stream.video.muted, true);
+  assert.equal(globalThis.__legacyPlaybackProps, undefined);
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 1280, configurable: true },
+    videoHeight: { value: 720, configurable: true }
+  });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0 }]);
+
+  stream.video.muted = false;
+  stream.video.volume = 0.35;
+  Object.defineProperty(stream.video, 'videoWidth', { value: 1920 });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
+  assert.deepEqual(current.reports.at(-1),
+    { el: stream.video, width: 1920, height: 720, volume: 0.35 });
+  assert.equal(globalThis.__h264Playback, stream);
+
+  current.rerender({ request: { ...current.props.request, refresh: 1 } });
+  const next = globalThis.__h264Playback;
+  assert.equal(stream.stopped, true);
+  assert.equal(next.video.muted, true);
+  current.view.unmount();
+  assert.equal(next.stopped, true);
+});
+
+test('honors explicit audio parameters on native H.264 requests', () => {
+  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const first = globalThis.__h264Playback;
+  current.rerender({ request: {
+    ...current.props.request, parameters: { camera: '2', audio: '0' }
+  } });
+  const silent = globalThis.__h264Playback;
+  assert.equal(first.stopped, true);
+  assert.equal(silent.options.audio, false);
+  assert.equal(new URL(silent.urls.url).searchParams.get('audio'), '0');
+  Object.defineProperties(silent.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
+  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480 }]);
+  current.view.unmount();
+
+  const explicit = mount('RTP_H264', NativePlaybackArea);
+  explicit.rerender({ request: {
+    ...explicit.props.request, parameters: { camera: '2', audio: '1' }
+  } });
+  const enabled = globalThis.__h264Playback;
+  assert.equal(enabled.options.audio, true);
+  assert.equal(new URL(enabled.urls.url).searchParams.get('audio'), '1');
+});
+
+test('does not apply native audio testing defaults to other playback formats', () => {
+  const current = mount('MP4_H264', NativeAudioPlaybackArea);
+  assert.equal(new URL(globalThis.__mp4Playback.src).searchParams.has('audio'), false);
+  current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
+  assert.equal(new URL(globalThis.__jpegPlayback.urls.url).searchParams.has('audio'), false);
+});
+
+test('keeps native audio opt-in separate from legacy playback', () => {
+  const current = mount('RTP_H264');
+  const request = { ...current.props.request, parameters: { audio: '1', camera: '2' } };
+  current.rerender({ request });
+  assert.equal(globalThis.__legacyPlaybackProps.parameters, request.parameters);
+  assert.equal(globalThis.__h264Playback, undefined);
+});
+
+test('does not report playback or volume after native H.264 termination', () => {
+  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const endings = [];
+  current.rerender({ onEnded: (retry) => endings.push(retry) });
+  const stream = globalThis.__h264Playback;
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 1280, configurable: true },
+    videoHeight: { value: 720 }
+  });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  assert.equal(current.reports.length, 1);
+  testing.act(() => stream.onEnded(false));
+  Object.defineProperty(stream.video, 'videoWidth', { value: 1920 });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  testing.act(() => stream.onEnded(true));
+  assert.equal(current.reports.length, 1);
+  assert.deepEqual(endings, [false]);
+  current.view.unmount();
+  assert.equal(stream.stopped, true);
+});
+
+test('ignores late native H.264 callbacks after replacing a request', () => {
+  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const endings = [];
+  const onEnded = (retry) => endings.push(retry);
+  current.rerender({ onEnded });
+  const first = globalThis.__h264Playback;
+  current.rerender({ onEnded, request: { ...current.props.request, refresh: 1 } });
+  const next = globalThis.__h264Playback;
+  assert.equal(first.stopped, true);
+  Object.defineProperties(first.video, {
+    videoWidth: { value: 1280 }, videoHeight: { value: 720 }
+  });
+  testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+  testing.act(() => first.onEnded(false));
+  assert.deepEqual(current.reports, []);
+  assert.deepEqual(endings, []);
+  assert.equal(next.stopped, false);
+  current.view.unmount();
+  testing.act(() => next.onEnded(false));
+  assert.deepEqual(endings, []);
 });
