@@ -36,6 +36,7 @@ import {
 } from './native/streamResolutions';
 import { usePlaybackProperties } from './native/usePlaybackProperties';
 import { usePlaybackVolume } from './native/usePlaybackVolume';
+import { usePlaybackRetry } from './native/usePlaybackRetry';
 import { StreamStats } from './native/StreamStats';
 
 import {
@@ -88,7 +89,7 @@ interface CustomPlayerProps {
   readonly duration?: number;
 
   /**
-   * Activate automatic retries on RTSP errors.
+   * Enable RTSP command retries and reconnect after recoverable live failures.
    */
   readonly autoRetry?: boolean;
 }
@@ -221,24 +222,25 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     /**
      * Controls
      */
+    const retryStream = useCallback(() => {
+      if (playbackRequestedRef.current && document.visibilityState === 'visible') {
+        setRefresh((value) => value + 1);
+      }
+    }, []);
+    const { schedule: retryEndedStream, reset: resetRetries, cancel: cancelRetry } =
+      usePlaybackRetry(autoRetry && play && Boolean(host), retryStream);
+
     const onRefresh = useCallback(() => {
+      resetRetries();
       playbackRequestedRef.current = true;
       setPlay(true);
       setRefresh((value) => value + 1);
-    }, []);
+    }, [resetRetries]);
 
-    /**
-     * Retry an ended stream only while playback is still requested.
-     */
-    const retryEndedStream = useCallback(() => {
-      if (
-        autoRetry &&
-        playbackRequestedRef.current &&
-        document.visibilityState === 'visible'
-      ) {
-        onRefresh();
-      }
-    }, [autoRetry, onRefresh]);
+    /* An automatic refresh alone must not reset the retry budget. */
+    useLayoutEffect(() => {
+      resetRetries();
+    }, [format, host, play, offset, secure, playbackParameters, resetRetries]);
 
     /* A new request invalidates properties even if the resolution is unchanged. */
     const playbackRequest = useMemo<PlaybackRequest>(
@@ -266,6 +268,13 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       play && host ? playbackRequest : undefined,
       retryEndedStream
     );
+    useLayoutEffect(() => cancelRetry, [playbackRequest, cancelRetry]);
+    useLayoutEffect(() => {
+      if (videoProperties) {
+        resetRetries();
+      }
+    }, [videoProperties, resetRetries]);
+
     const audioElement = videoProperties?.volume !== undefined
       ? videoProperties.el as HTMLVideoElement
       : undefined;

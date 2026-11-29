@@ -142,6 +142,10 @@ page restarts playback only if the user has not pressed Stop.
 The controls distinguish a requested stream from one that has reported
 playback. Termination clears snapshots and statistics and shows the
 no-video indicator. Stop and Refresh remain available.
+Retryable failures may request reconnection when automatic retry is enabled.
+Wait one second between attempts and allow three consecutive unsuccessful
+reconnects. Successful playback or a manual request resets the budget.
+Stopping or replacing a request cancels its pending retry.
 
 `streamUrls.ts` constructs native VAPIX URLs and preserves supplied device
 parameters, overriding the codec and container where required.
@@ -174,8 +178,10 @@ while retaining five seconds behind the playhead, and the append is
 retried once. These limits are not a guarantee of fixed memory use.
 
 Stopping aborts the request and pending operations, detaches the source
-and revokes the object URL. Stream completion and read failures notify
-the existing retry policy. Invalid responses, unsupported media types,
+and revokes the object URL. Stream completion and connection failures notify
+the bounded retry policy. A 30-second progress deadline also covers
+connection startup, MediaSource operations and stalled reads.
+Invalid responses, unsupported media types,
 decoding errors and unrecoverable buffer errors require manual refresh.
 
 MP4 playback remains muted as in the original player. MP4 volume controls
@@ -380,13 +386,13 @@ packet so unrelated reports cannot replace its matching report while
 media is being assembled. Each selected source ends independently at
 RTCP goodbye. A source ending without a timed sample and matching
 report fails immediately when audio is selected, except for the bounded
-live startup fallback described above. Video drains final
-timing only after an undamaged
-end-of-stream NAL; audio discards any partial AU. Known durations
-are used without inventing a final interval. The session and sink
-finish normally only after both selected sources have ended. Missing
-reports or a stalled remaining track after startup fail rather than silently dropping
-audio. Normal recording completion does not request automatic replay.
+live startup fallback described above. Video drains final timing only
+after an undamaged end-of-stream NAL; audio discards any partial AU.
+Known durations are used without inventing a final interval. The session
+and sink finish normally only after both selected sources have ended.
+After synchronized output starts, a stalled remaining track fails rather
+than silently dropping audio. Normal recording completion does not
+request automatic replay.
 A long unmatched tail can still exceed the pending queue limit before
 both sources end; fail rather than buffer without a bound.
 `RtpH264Video.tsx` owns the video element and reports intrinsic
@@ -509,8 +515,10 @@ but releases image resources and cancels scheduled drawing on stop.
 `RtpJpegCanvas.tsx` reports actual dimensions after the first successful
 draw and whenever they change. A goodbye from the active source closes
 the session and lets the renderer finish queued images before notifying
-the existing retry policy. Only opted-in 503 command failures retry;
-other session errors require manual refresh.
+the application. Live completion, transport interruptions and progress
+timeouts can request a new session. Recordings do not request replay.
+Within an RTSP session only opted-in 503 command failures retry.
+Protocol and codec failures remain terminal.
 
 The renderer resets its clock and discards obsolete queued images when
 timestamps move backwards or live images would be scheduled more than
@@ -744,7 +752,9 @@ slice syntax are not interpreted.
 Multiple selected tracks require session-wide control. RTSP command
 authentication and separate sessions for individual tracks are outside
 the current browser transport scope. Native playback supports the
-opt-in 503 retry policy described above.
+opt-in 503 retry policy described above. Established WebSocket connection
+interruptions and live progress timeouts can request a bounded reconnect.
+Initial handshake and authentication failures remain terminal.
 
 See the [VAPIX streaming documentation](https://developer.axis.com/vapix/network-video/video-streaming/),
 the [Axis WebSocket implementation](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/ws-source/openwebsocket.ts),
@@ -858,3 +868,4 @@ make native H.264 the default, remove the legacy adapter and both
 streaming dependencies, regenerate the lockfile with Yarn and run
 the full checks again. Keep the upstream route until it is no longer
 needed for comparison.
+

@@ -10,6 +10,7 @@
  * or failure. The caller handles RTSP session negotiation and reconnection.
  */
 import { RtspParser, type RtspMessage } from './rtspMessage';
+import { StreamInterruptedError } from '../streamError';
 
 /* The deadline covers both connection attempts and the token request. */
 const CONNECTION_TIMEOUT = 20000;
@@ -194,9 +195,13 @@ export const connectRtspWebSocket = async (
       );
     }
   };
-  const handleError = () => fail(new Error('RTSP WebSocket error'));
-  const handleClose = (event: CloseEvent) =>
-    fail(new Error(`RTSP WebSocket closed (${event.code})`));
+  const handleError = () => fail(new StreamInterruptedError('RTSP WebSocket error'));
+  const handleClose = (event: CloseEvent) => {
+    const message = `RTSP WebSocket closed (${event.code})`;
+    /* Protocol, policy and unsupported-data errors are not transient. */
+    const retry = [1000, 1001, 1006, 1011, 1012, 1013].includes(event.code);
+    fail(retry ? new StreamInterruptedError(message) : new Error(message));
+  };
 
   socket.addEventListener('message', handleMessage);
   socket.addEventListener('error', handleError);
@@ -210,14 +215,14 @@ export const connectRtspWebSocket = async (
         throw new Error('RTSP WebSocket is closed');
       }
       if (socket.readyState !== WebSocket.OPEN) {
-        const error = new Error('RTSP WebSocket is not open');
+        const error = new StreamInterruptedError('RTSP WebSocket is not open');
         fail(error);
         throw error;
       }
       try {
         socket.send(new Uint8Array(data));
       } catch {
-        const error = new Error('RTSP WebSocket send failed');
+        const error = new StreamInterruptedError('RTSP WebSocket send failed');
         fail(error);
         throw error;
       }

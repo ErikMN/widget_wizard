@@ -9,6 +9,7 @@
  * Axis media-stream-library-js v13.3.3 canvas sink.
  */
 import type { JpegFrame } from './jpegFrame';
+import { StreamInterruptedError } from '../../streamError';
 
 /* Bound the compressed images waiting for presentation. */
 const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
@@ -86,7 +87,7 @@ export const createJpegCanvasRenderer = (
   const watchProgress = () => {
     clearTimeout(progressTimer);
     progressTimer = setTimeout(
-      () => fail(new Error('JPEG presentation timed out')),
+      () => fail(new StreamInterruptedError('JPEG presentation timed out')),
       PROGRESS_TIMEOUT
     );
   };

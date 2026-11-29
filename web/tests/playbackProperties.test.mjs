@@ -9,6 +9,7 @@ let testing;
 let React;
 let usePlaybackProperties;
 let usePlaybackVolume;
+let usePlaybackRetry;
 
 before(async () => {
   dom = new JSDOM('<!doctype html><html><body></body></html>', {
@@ -45,6 +46,9 @@ before(async () => {
   ));
   ({ usePlaybackVolume } = await server.ssrLoadModule(
     '/src/components/player/native/usePlaybackVolume.ts'
+  ));
+  ({ usePlaybackRetry } = await server.ssrLoadModule(
+    '/src/components/player/native/usePlaybackRetry.ts'
   ));
 });
 
@@ -569,4 +573,51 @@ test('unmuting a zero slider restores the default and moving the slider unmutes'
   assert.equal(result.current.muted, false);
   assert.equal(video.muted, false);
   assert.equal(video.volume, 0.25);
+});
+
+test('bounds retries and allows only one scheduled reconnect at a time', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let retried = 0;
+  const onRetry = () => retried++;
+  const { result } = testing.renderHook(() => usePlaybackRetry(true, onRetry));
+  for (let i = 0; i < 3; i++) {
+    result.current.schedule();
+    result.current.schedule();
+    t.mock.timers.tick(999);
+    assert.equal(retried, i);
+    t.mock.timers.tick(1);
+    assert.equal(retried, i + 1);
+  }
+  result.current.schedule();
+  t.mock.timers.tick(10000);
+  assert.equal(retried, 3);
+  result.current.reset();
+  result.current.schedule();
+  t.mock.timers.tick(1000);
+  assert.equal(retried, 4);
+});
+
+test('cancels pending retries on stop, replacement or unmount', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let retried = 0;
+  const onRetry = () => retried++;
+  const { result, rerender, unmount } = testing.renderHook(
+    (enabled) => usePlaybackRetry(enabled, onRetry), { initialProps: true }
+  );
+  result.current.schedule();
+  result.current.cancel();
+  t.mock.timers.tick(1000);
+  assert.equal(retried, 0);
+  result.current.reset();
+  result.current.schedule();
+  rerender(false);
+  result.current.schedule();
+  t.mock.timers.tick(1000);
+  assert.equal(retried, 0);
+  rerender(true);
+  result.current.reset();
+  result.current.schedule();
+  unmount();
+  t.mock.timers.tick(1000);
+  assert.equal(retried, 0);
 });
