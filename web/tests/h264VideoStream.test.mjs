@@ -98,6 +98,7 @@ const setup = (audio = false, recording = false, offset = 0) => {
   let source;
   const ended = [];
   const clocks = [];
+  const metrics = [];
   const video = new TestVideo();
   globalThis.WebSocket = class extends TestSocket {
     constructor() { super(); socket = this; }
@@ -106,10 +107,12 @@ const setup = (audio = false, recording = false, offset = 0) => {
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
   const stop = startH264VideoStream(video, urls, offset, (retry) => ended.push(retry),
-    audio || recording ? { audio, recording, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined }
-      : undefined);
+    {
+      audio, recording, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined,
+      onMetrics: (update) => metrics.push(update)
+    });
   stops.push(stop);
-  return { socket, source, video, ended, clocks, stop };
+  return { socket, source, video, ended, clocks, metrics, stop };
 };
 const encoder = new TextEncoder();
 const reply = (socket, headers = {}, body = '') => {
@@ -540,5 +543,32 @@ test('does not request automatic replay after a recording completes', async () =
     assert.equal(stream.source.readyState, 'ended');
     stream.video.dispatchEvent(new Event('ended'));
     assert.deepEqual(stream.ended, [false]);
+  }
+});
+
+test('measures complete timed video samples without counting audio or RTP packets as pictures', async () => {
+  let videoOnly;
+  for (const audio of [false, true]) {
+    const stream = setup(audio);
+    await play(stream, audio);
+    if (audio) {
+      sendReport(stream.socket, 3, 1, 100);
+      sendReport(stream.socket, 7, 2, 42);
+      sendAudio(stream.socket, 42, 1);
+    }
+    let sequence = sendPicture(stream.socket, 0, 100, 1);
+    for (let i = 1; i <= 10; i++) {
+      sequence = sendPicture(stream.socket, i % 2, 100 + i * 9000, sequence);
+      if (audio) sendAudio(stream.socket, 42 + i * 1024, i + 1);
+    }
+    sendPicture(stream.socket, 0, 99100, sequence);
+    drain(stream.source);
+    assert.deepEqual(stream.metrics[0], { encoding: 'H.264 (avc1.42c00a)' });
+    assert.equal(stream.metrics.at(-1).frameRate, 10);
+    assert.ok(stream.metrics.at(-1).bitrate > 0);
+    assert.deepEqual(stream.ended, []);
+    if (audio) assert.deepEqual(stream.metrics, videoOnly);
+    else videoOnly = stream.metrics;
+    stream.stop();
   }
 });
