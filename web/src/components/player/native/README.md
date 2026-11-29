@@ -257,6 +257,16 @@ For recording requests, seek near the beginning, middle and end,
 compare current and buffered positions, and verify completion without
 automatic replay. Include audio and video of unequal duration.
 
+### MP4 fragment benchmark
+
+Run `node benchmarks/mp4Fragments.mjs` from the `web` directory.
+The benchmark measures single-sample MP4 fragment generation with
+prebuilt synthetic audio and video payloads.
+It warms up each workload and reports the median of seven runs.
+Compare revisions on the same machine and Node.js version.
+It does not measure browser decoding, camera latency or overall player
+memory consumption.
+
 ### Performance comparison
 
 Repeat startup measurements and run sustained playback with the
