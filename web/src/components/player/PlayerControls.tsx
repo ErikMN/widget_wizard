@@ -27,6 +27,8 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import StopIcon from '@mui/icons-material/Stop';
+import VolumeOffOutlinedIcon from '@mui/icons-material/VolumeOffOutlined';
+import VolumeUpOutlinedIcon from '@mui/icons-material/VolumeUpOutlined';
 import Tooltip from '@mui/material/Tooltip';
 
 function isHTMLMediaElement(el: HTMLElement): el is HTMLMediaElement {
@@ -151,6 +153,9 @@ interface PlayerControlsProps {
   readonly availableFormats: readonly StreamFormat[];
   readonly volume?: number;
   readonly setVolume?: (v: number) => void;
+  readonly muted?: boolean;
+  readonly audioBlocked?: boolean;
+  readonly onToggleMute?: () => void;
   readonly onToggleFullscreen?: () => void;
   readonly isFullscreen?: boolean;
   readonly waiting?: boolean;
@@ -178,6 +183,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   availableFormats,
   volume,
   setVolume,
+  muted,
+  audioBlocked,
+  onToggleMute,
   onToggleFullscreen,
   isFullscreen,
   waiting
@@ -425,6 +433,25 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 <CameraAltOutlinedIcon sx={controlIconStyle} />
               </CustomStyledIconButton>
             </span>
+          </Tooltip>
+        )}
+        {volume !== undefined && onToggleMute && (
+          <Tooltip
+            title={audioBlocked ? 'Unmute audio (autoplay blocked)' : muted ? 'Unmute audio' : 'Mute audio'}
+            arrow
+            placement="top"
+          >
+            <CustomStyledIconButton
+              color="inherit"
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              onClick={onToggleMute}
+              edge="end"
+              sx={{ marginRight: '0px', color: darkTheme.palette.text.primary }}
+            >
+              {muted
+                ? <VolumeOffOutlinedIcon sx={controlIconStyle} />
+                : <VolumeUpOutlinedIcon sx={controlIconStyle} />}
+            </CustomStyledIconButton>
           </Tooltip>
         )}
         {volume !== undefined && (

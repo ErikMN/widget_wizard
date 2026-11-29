@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLocalStorage } from '../../../helpers/hooks';
 
 import type { PlaybackProperties, PlaybackRequest } from './types';
 
@@ -15,14 +16,26 @@ export const usePlaybackProperties = (
     properties?: PlaybackProperties;
   }>();
   const [naturalAspectRatio, setNaturalAspectRatio] = useState<number>();
-  const [volume, setVolume] = useState<number>();
+  const [savedVolume, setSavedVolume] = useLocalStorage('streamVolume', 1) as [
+    unknown, (value: number) => void
+  ];
+  const preferredVolume =
+    typeof savedVolume === 'number' && Number.isFinite(savedVolume) &&
+    savedVolume >= 0 && savedVolume <= 1
+      ? savedVolume
+      : 1;
+
+  const setVolume = useCallback((value: number) => {
+    if (Number.isFinite(value) && value >= 0 && value <= 1) {
+      setSavedVolume(value);
+    }
+  }, [setSavedVolume]);
 
   useLayoutEffect(() => {
     activeRequest.current = request;
     setReport((previous) =>
       previous?.request === request ? previous : undefined
     );
-    setVolume(undefined);
 
     return () => {
       activeRequest.current = undefined;
@@ -39,7 +52,6 @@ export const usePlaybackProperties = (
       if (properties.width > 0 && properties.height > 0) {
         setNaturalAspectRatio(properties.width / properties.height);
       }
-      setVolume(properties.volume);
     },
     [request]
   );
@@ -52,7 +64,6 @@ export const usePlaybackProperties = (
 
       activeRequest.current = undefined;
       setReport({ request });
-      setVolume(undefined);
       if (retry) {
         onStreamEnded?.();
       }
@@ -69,7 +80,8 @@ export const usePlaybackProperties = (
     ended:
       request !== undefined && report?.request === request && !videoProperties,
     naturalAspectRatio,
-    volume: videoProperties?.volume === undefined ? undefined : volume,
+    volume: videoProperties?.volume === undefined
+      ? undefined : preferredVolume,
     setVolume,
     onPlaying,
     onEnded

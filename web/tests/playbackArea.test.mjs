@@ -125,9 +125,10 @@ before(async () => {
           }
           if (id === '\0playback-area-test:controls') {
             return `import React from 'react';
-              export const CustomStyledIconButton = ({ children, onClick, disabled }) =>
-                React.createElement('button', { onClick, disabled }, children);
-              export const CustomSlider = () => null;`;
+              export const CustomStyledIconButton = ({ children, onClick, disabled, 'aria-label': label }) =>
+                React.createElement('button', { onClick, disabled, 'aria-label': label }, children);
+              export const CustomSlider = ({ min, max, step, value }) =>
+                React.createElement('input', { type: 'range', min, max, step, value, readOnly: true });`;
           }
           if (id === '\0playback-area-test:theme') {
             return "export const darkTheme = { palette: { text: { primary: 'white' } } };";
@@ -937,4 +938,28 @@ test('shows volume only when an audio track was selected for the active request'
   });
   testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
   assert.equal(current.reports.at(-1).volume, undefined);
+});
+
+test('keeps the mute button and slider available in both audio states', () => {
+  let toggled = 0;
+  const props = {
+    format: 'RTP_H264', src: 'stream', parameters: {}, availableFormats: ['RTP_H264'],
+    volume: 0.45, muted: true, audioBlocked: true, onToggleMute: () => toggled++
+  };
+  const view = testing.render(React.createElement(PlayerControls, props));
+  const button = view.getByRole('button', { name: 'Unmute audio' });
+  assert.equal(view.getByRole('slider').value, '0.45');
+  testing.fireEvent.click(button);
+  assert.equal(toggled, 1);
+  view.rerender(React.createElement(PlayerControls, { ...props, muted: false, audioBlocked: false }));
+  assert.equal(view.getByRole('button', { name: 'Mute audio' }), button);
+  assert.equal(view.getByRole('slider').value, '0.45');
+  testing.fireEvent.click(button);
+  assert.equal(toggled, 2);
+  view.rerender(React.createElement(PlayerControls, { ...props, audioBlocked: false }));
+  assert.equal(view.getByRole('button', { name: 'Unmute audio' }), button);
+  view.rerender(React.createElement(PlayerControls, { ...props, volume: undefined }));
+  assert.equal(view.queryByRole('button', { name: /mute audio/i }), null);
+  assert.equal(view.queryByRole('slider'), null);
+  view.unmount();
 });

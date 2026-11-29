@@ -35,6 +35,7 @@ import {
   getSupportedResolutions
 } from './native/streamResolutions';
 import { usePlaybackProperties } from './native/usePlaybackProperties';
+import { usePlaybackVolume } from './native/usePlaybackVolume';
 import { StreamStats } from './native/StreamStats';
 
 import {
@@ -257,13 +258,19 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       waiting,
       ended,
       naturalAspectRatio,
-      volume,
-      setVolume,
+      volume: preferredVolume,
+      setVolume: saveVolume,
       onPlaying,
       onEnded
     } = usePlaybackProperties(
       play && host ? playbackRequest : undefined,
       retryEndedStream
+    );
+    const audioElement = videoProperties?.volume !== undefined
+      ? videoProperties.el as HTMLVideoElement
+      : undefined;
+    const { volume, muted, audioBlocked, toggleMute, setVolume } = usePlaybackVolume(
+      audioElement, preferredVolume, saveVolume
     );
     const readMetrics = useCallback(
       () => videoProperties?.readMetrics?.() ?? {},
@@ -370,17 +377,6 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       return () => observer.disconnect();
     }, [naturalAspectRatio, isMobile, onStreamChange]);
 
-    /**
-     * Volume control on the VideoElement (h264 only)
-     */
-    useEffect(() => {
-      if (videoProperties?.volume !== undefined && volume !== undefined) {
-        const videoEl = videoProperties.el as HTMLVideoElement;
-        videoEl.muted = volume === 0;
-        videoEl.volume = volume;
-      }
-    }, [videoProperties, volume]);
-
     /* Measure after React commits stream and layout changes. */
     useLayoutEffect(() => {
       onStreamChange?.();
@@ -435,7 +431,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
               height={videoProperties.height}
               readMetrics={readMetrics}
               refresh={refresh}
-              volume={volume}
+              volume={volume === undefined ? undefined : muted ? 0 : volume}
               expanded={expanded}
               onToggleExpanded={handleExpandStats}
             />
@@ -497,6 +493,9 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
             availableFormats={availableFormats}
             volume={volume}
             setVolume={setVolume}
+            muted={muted}
+            audioBlocked={audioBlocked}
+            onToggleMute={toggleMute}
             startTime={startTime}
             duration={duration}
             onToggleFullscreen={onToggleFullscreen}
