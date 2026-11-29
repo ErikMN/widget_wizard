@@ -27,6 +27,8 @@ export interface PlaybackTimeline {
   readonly start?: number;
   readonly end?: number;
   readonly readCurrentTime: () => number;
+  /* Buffered end in the same time coordinate as readCurrentTime. */
+  readonly readBufferedTime?: () => number | undefined;
 }
 
 export interface PlaybackProperties {

@@ -600,3 +600,77 @@ test('ignores late native H.264 callbacks after replacing a request', () => {
   testing.act(() => next.onEnded(false));
   assert.deepEqual(endings, []);
 });
+
+test('reports mapped recording positions and replaces the clock on seek', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  assert.equal(globalThis.__h264Playback.options.onRecordingClock, undefined);
+  const request = { ...current.props.request, parameters: { recordingid: 'recording' } };
+  current.rerender({ request });
+  const first = globalThis.__h264Playback;
+  assert.equal(new URL(first.urls.url).searchParams.get('recordingid'), 'recording');
+  first.options.onRecordingClock({ range: { start: 8, end: 20 }, mediaOrigin: 7.75 });
+  Object.defineProperties(first.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 },
+    buffered: { value: { length: 1, end: () => 2 } }
+  });
+  first.video.currentTime = 0.5;
+  testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+  const timeline = current.reports.at(-1).timeline;
+  assert.equal(timeline.start, 8);
+  assert.equal(timeline.end, 20);
+  assert.equal(timeline.readCurrentTime(), 0.25);
+  assert.equal(timeline.readBufferedTime(), 1.75);
+  first.video.currentTime = 1;
+  assert.equal(timeline.readCurrentTime(), 0.75);
+
+  current.rerender({ request: { ...request, offset: 12 } });
+  const next = globalThis.__h264Playback;
+  assert.equal(first.stopped, true);
+  assert.equal(next.offset, 12);
+  first.options.onRecordingClock({ range: { start: 99 }, mediaOrigin: 99 });
+  next.options.onRecordingClock({ range: { start: 12, end: 20 }, mediaOrigin: 12.5 });
+  Object.defineProperties(next.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
+  const replacement = current.reports.at(-1).timeline;
+  assert.equal(replacement.start, 12);
+  assert.equal(replacement.readCurrentTime(), 0.5);
+  assert.equal(replacement.readBufferedTime(), undefined);
+});
+
+test('does not report a guessed recording timeline without clock metadata', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  current.rerender({ request: {
+    ...current.props.request, parameters: { recordingid: 'recording' }
+  } });
+  const stream = globalThis.__h264Playback;
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  assert.deepEqual(current.reports, [{ el: stream.video, width: 640, height: 480 }]);
+});
+
+test('publishes recording metadata once even if playback was already reported', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  current.rerender({ request: {
+    ...current.props.request, parameters: { recordingid: 'recording' }
+  } });
+  const stream = globalThis.__h264Playback;
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  assert.equal(current.reports.length, 1);
+  assert.equal(current.reports[0].timeline, undefined);
+  testing.act(() => stream.options.onRecordingClock({
+    range: { start: 8, end: 20 }, mediaOrigin: 7.75
+  }));
+  assert.equal(current.reports.length, 2);
+  assert.equal(current.reports[1].timeline.start, 8);
+  testing.act(() => stream.options.onRecordingClock({
+    range: { start: 12 }, mediaOrigin: 12
+  }));
+  assert.equal(current.reports.length, 2);
+});

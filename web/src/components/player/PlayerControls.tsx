@@ -280,18 +280,25 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
     const updateProgress = () => {
       const played = start + timeline.readCurrentTime();
-      const buffered =
-        isHTMLMediaElement(el) && el.buffered.length > 0
-          ? start + el.buffered.end(el.buffered.length - 1)
-          : played;
+      const bufferedTime = timeline.readBufferedTime
+        ? timeline.readBufferedTime()
+        : isHTMLMediaElement(el) && el.buffered.length > 0
+          ? el.buffered.end(el.buffered.length - 1)
+          : undefined;
+      const buffered = bufferedTime === undefined ? played : start + bufferedTime;
       const total = __duration === Infinity ? buffered : __duration;
+      if (!Number.isFinite(total) || total <= 0 ||
+          !Number.isFinite(played) || !Number.isFinite(buffered)) {
+        setProgress({ playedFraction: 0, bufferedFraction: 0, counter: '' });
+        return;
+      }
 
       const counter = `${Duration.fromMillis(played * 1000).toFormat(
         'h:mm:ss'
       )} / ${Duration.fromMillis(total * 1000).toFormat('h:mm:ss')}`;
       setProgress({
-        playedFraction: played / total,
-        bufferedFraction: buffered / total,
+        playedFraction: Math.max(0, Math.min(1, played / total)),
+        bufferedFraction: Math.max(0, Math.min(1, buffered / total)),
         counter
       });
     };
@@ -316,16 +323,20 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (totalDuration === undefined) {
+      if (!videoProperties?.timeline || totalDuration === undefined ||
+          !Number.isFinite(totalDuration) || totalDuration <= 0) {
         return;
       }
 
       const { left, width } = e.currentTarget.getBoundingClientRect();
-      const fraction = (e.pageX - left) / width;
+      if (width <= 0) {
+        return;
+      }
+      const fraction = Math.max(0, Math.min(1, (e.clientX - left) / width));
 
       onSeek(fraction * totalDuration);
     },
-    [totalDuration, onSeek]
+    [totalDuration, onSeek, videoProperties]
   );
 
   const [timestamp, setTimestamp] = useState({ left: 0, label: '' });
@@ -336,11 +347,13 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       __mediaTimeline.current.startDateTime = DateTime.fromISO(startTime);
     }
     const el = barRef.current;
-    if (!el || totalDuration === undefined) return;
+    if (!el || !videoProperties?.timeline || totalDuration === undefined ||
+        !Number.isFinite(totalDuration) || totalDuration <= 0) return;
 
-    const { left, width } = el.getBoundingClientRect();
     const showTimestamp = (e: PointerEvent) => {
-      const offset = e.pageX - left;
+      const { left, width } = el.getBoundingClientRect();
+      if (width <= 0) return;
+      const offset = Math.max(0, Math.min(width, e.clientX - left));
       const offsetMillis = (offset / width) * totalDuration * 1000;
 
       setTimestamp({
@@ -363,8 +376,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     return () => {
       el.removeEventListener('pointerout', stop);
       el.removeEventListener('pointerover', start);
+      stop();
     };
-  }, [startTime, totalDuration]);
+  }, [startTime, totalDuration, videoProperties]);
 
   const hasRequest = !!src;
   const isPlaying = videoProperties !== undefined;
