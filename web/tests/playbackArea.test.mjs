@@ -9,25 +9,6 @@ let React;
 let testing;
 let PlaybackArea;
 let PlayerControls;
-let nativeServer;
-let NativePlaybackArea;
-let nativeAudioServer;
-let NativeAudioPlaybackArea;
-
-const legacyModule = `
-import React from 'react';
-
-export const Format = {
-  RTP_H264: 'RTP_H264',
-  RTP_JPEG: 'RTP_JPEG'
-};
-
-export const PlaybackArea = (props) => {
-  globalThis.__legacyPlaybackProps = props;
-  const tag = props.format === Format.RTP_JPEG ? 'canvas' : 'video';
-  return React.createElement(tag, { ref: props.forwardedRef });
-};
-`;
 
 const mp4Module = `
 export const startHttpMp4Stream = (video, src, onEnded) => {
@@ -76,15 +57,11 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  const createTestServer = (native, audio) => createServer({
+  server = await createServer({
     configFile: false,
-    define: {
-      'import.meta.env.VITE_NATIVE_RTP_H264': native === undefined ? 'undefined' : JSON.stringify(native ? '1' : '0'),
-      'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': audio === undefined ? 'undefined' : JSON.stringify(audio ? '1' : '0')
-    },
     server: { middlewareMode: true, ws: false, hmr: false },
     /* Keep mocked packages inside Vite so the test resolver can intercept them. */
-    ssr: { noExternal: ['media-stream-player', '@mui/icons-material', '@mui/material'] },
+    ssr: { noExternal: ['@mui/icons-material', '@mui/material'] },
     plugins: [
       {
         name: 'playback-area-test',
@@ -104,9 +81,6 @@ before(async () => {
           }
           if (id === '@mui/material/Tooltip') {
             return '\0playback-area-test:tooltip';
-          }
-          if (id === 'media-stream-player') {
-            return '\0playback-area-test:legacy';
           }
           if (id === './httpMp4Stream') {
             return '\0playback-area-test:mp4';
@@ -139,9 +113,6 @@ before(async () => {
           if (id === '\0playback-area-test:tooltip') {
             return 'export default ({ children }) => children;';
           }
-          if (id === '\0playback-area-test:legacy') {
-            return legacyModule;
-          }
           if (id === '\0playback-area-test:mp4') {
             return mp4Module;
           }
@@ -155,9 +126,6 @@ before(async () => {
       }
     ]
   });
-  server = await createTestServer(false);
-  nativeServer = await createTestServer(true, false);
-  nativeAudioServer = await createTestServer();
   React = await import('react');
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
@@ -166,25 +134,16 @@ before(async () => {
   ({ PlayerControls } = await server.ssrLoadModule(
     '/src/components/player/PlayerControls.tsx'
   ));
-  ({ PlaybackArea: NativePlaybackArea } = await nativeServer.ssrLoadModule(
-    '/src/components/player/native/PlaybackArea.tsx'
-  ));
-  ({ PlaybackArea: NativeAudioPlaybackArea } = await nativeAudioServer.ssrLoadModule(
-    '/src/components/player/native/PlaybackArea.tsx'
-  ));
 });
 
 afterEach(() => {
   testing?.cleanup();
-  delete globalThis.__legacyPlaybackProps;
   delete globalThis.__mp4Playback;
   delete globalThis.__jpegPlayback;
   delete globalThis.__h264Playback;
 });
 
 after(async () => {
-  await nativeAudioServer?.close();
-  await nativeServer?.close();
   await server?.close();
   dom?.window.close();
   for (const key of [
@@ -203,7 +162,7 @@ after(async () => {
   }
 });
 
-function mount(format, Component = PlaybackArea) {
+function mount(format, parameters = { camera: '2' }) {
   const ref = React.createRef();
   const reports = [];
   const onPlaying = (properties) => reports.push(properties);
@@ -214,7 +173,7 @@ function mount(format, Component = PlaybackArea) {
       play: true,
       host: 'camera',
       format,
-      parameters: { camera: '2' },
+      parameters,
       refresh: 0,
       offset: 5
     },
@@ -222,7 +181,7 @@ function mount(format, Component = PlaybackArea) {
     onPlaying,
     onEnded
   };
-  const view = testing.render(React.createElement(Component, props));
+  const view = testing.render(React.createElement(PlaybackArea, props));
 
   return {
     ref,
@@ -230,7 +189,7 @@ function mount(format, Component = PlaybackArea) {
     view,
     reports,
     rerender(changes) {
-      view.rerender(React.createElement(Component, { ...props, ...changes }));
+      view.rerender(React.createElement(PlaybackArea, { ...props, ...changes }));
     }
   };
 }
@@ -242,7 +201,6 @@ test('selects native JPEG and MJPEG playback and forwards the media ref', () => 
   assert.equal(new URL(first.src).pathname, '/axis-cgi/jpg/image.cgi');
   assert.equal(new URL(first.src).protocol, 'https:');
   assert.equal(new URL(first.src).searchParams.get('camera'), '2');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
 
   current.rerender({
     request: { ...current.props.request, format: 'MJPEG', secure: false }
@@ -254,7 +212,6 @@ test('selects native JPEG and MJPEG playback and forwards the media ref', () => 
   assert.equal(first.hasAttribute('src'), false);
   assert.equal(new URL(next.src).pathname, '/mjpg/video.mjpg');
   assert.equal(new URL(next.src).protocol, 'http:');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
 });
 
 test('replaces refreshed images and releases the source when stopped', () => {
@@ -280,28 +237,24 @@ test('replaces refreshed images and releases the source when stopped', () => {
   assert.equal(current.ref.current, null);
 });
 
-test('forwards RTSP H.264 playback options to the legacy area', () => {
+test('forwards RTSP H.264 playback options to the native stream', () => {
   const current = mount('RTP_H264');
-  const request = { ...current.props.request, secure: true };
+  const request = { ...current.props.request, secure: false };
   current.rerender({ request });
 
-  const legacy = globalThis.__legacyPlaybackProps;
-  assert.equal(current.ref.current.tagName, 'VIDEO');
-  assert.equal(legacy.forwardedRef, current.ref);
-  assert.equal(legacy.format, 'RTP_H264');
-  assert.equal(legacy.host, request.host);
-  assert.equal(legacy.parameters, request.parameters);
-  assert.equal(legacy.refresh, request.refresh);
-  assert.equal(legacy.secure, true);
-  assert.equal(legacy.play, true);
-  assert.equal(legacy.offset, 5);
-  assert.equal(legacy.autoRetry, true);
-  assert.equal(typeof legacy.onPlaying, 'function');
-  assert.equal(legacy.onEnded, current.props.onEnded);
+  const stream = globalThis.__h264Playback;
+  assert.equal(stream.video, current.ref.current);
+  assert.equal(stream.video.tagName, 'VIDEO');
+  assert.equal(stream.urls.websocketUrl, 'ws://camera/rtsp-over-websocket');
+  assert.equal(stream.urls.tokenUrl, 'http://camera/axis-cgi/rtspwssession.cgi');
+  assert.equal(new URL(stream.urls.url).searchParams.get('camera'), '2');
+  assert.equal(stream.offset, 5);
+  assert.equal(stream.options.autoRetry, true);
 
-  const previous = current.ref.current;
   current.rerender({ request: { ...request, refresh: 1 } });
-  assert.notEqual(current.ref.current, previous);
+  assert.equal(stream.stopped, true);
+  assert.notEqual(current.ref.current, stream.video);
+  assert.equal(new URL(globalThis.__h264Playback.urls.url).searchParams.get('timestamp'), '1');
 });
 
 test('selects native RTP JPEG and owns one session per playback request', () => {
@@ -316,7 +269,6 @@ test('selects native RTP JPEG and owns one session per playback request', () => 
   assert.equal(url.pathname, '/axis-media/media.amp');
   assert.equal(url.searchParams.get('videocodec'), 'jpeg');
   assert.equal(url.searchParams.get('camera'), '2');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
 
   current.rerender({ request: { ...current.props.request } });
   assert.equal(globalThis.__jpegPlayback, first);
@@ -346,14 +298,16 @@ test('selects native RTP JPEG and owns one session per playback request', () => 
   assert.equal(current.ref.current, null);
 });
 
-test('keeps the media reference current when switching between implementations', () => {
+test('keeps the media reference current when switching formats', () => {
   const current = mount('RTP_H264');
+  const h264 = globalThis.__h264Playback;
   assert.equal(current.ref.current.tagName, 'VIDEO');
 
   current.rerender({
     request: { ...current.props.request, format: 'JPEG' }
   });
   const image = current.ref.current;
+  assert.equal(h264.stopped, true);
   assert.equal(image.tagName, 'IMG');
 
   current.rerender({
@@ -367,7 +321,7 @@ test('keeps the media reference current when switching between implementations',
   current.rerender({ request: current.props.request });
   assert.equal(jpeg.stopped, true);
   assert.equal(current.ref.current.tagName, 'VIDEO');
-  assert.equal(globalThis.__legacyPlaybackProps.format, 'RTP_H264');
+  assert.equal(globalThis.__h264Playback.video, current.ref.current);
 });
 
 test('selects native HTTP MP4 playback and cleans up replaced requests', () => {
@@ -380,7 +334,6 @@ test('selects native HTTP MP4 playback and cleans up replaced requests', () => {
   assert.equal(url.pathname, '/axis-cgi/media.cgi');
   assert.equal(url.searchParams.get('videocodec'), 'h264');
   assert.equal(url.searchParams.get('container'), 'mp4');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
 
   current.rerender({
     request: { ...current.props.request, refresh: 1 }
@@ -395,17 +348,17 @@ test('selects native HTTP MP4 playback and cleans up replaced requests', () => {
   });
   assert.equal(next.stopped, true);
   assert.equal(current.ref.current.tagName, 'VIDEO');
-  assert.equal(globalThis.__legacyPlaybackProps.format, 'RTP_H264');
+  assert.equal(globalThis.__h264Playback.video, current.ref.current);
 });
 
-test('replaces the legacy RTSP component when seeking', () => {
+test('replaces the native RTSP session when seeking', () => {
   const current = mount('RTP_H264');
   const previous = current.ref.current;
   current.rerender({
     request: { ...current.props.request, offset: 10 }
   });
   assert.notEqual(current.ref.current, previous);
-  assert.equal(globalThis.__legacyPlaybackProps.offset, 10);
+  assert.equal(globalThis.__h264Playback.offset, 10);
 });
 
 test('reports a native image failure without requesting a retry', () => {
@@ -432,7 +385,6 @@ test('switches between H.264 and AV1 using the native HTTP MP4 component', () =>
   assert.equal(current.ref.current, av1.video);
   assert.equal(new URL(av1.src).searchParams.get('videocodec'), 'av1');
   assert.equal(new URL(av1.src).searchParams.get('container'), 'mp4');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
 
   current.rerender({ request: current.props.request });
   assert.equal(av1.stopped, true);
@@ -440,33 +392,6 @@ test('switches between H.264 and AV1 using the native HTTP MP4 component', () =>
     new URL(globalThis.__mp4Playback.src).searchParams.get('videocodec'),
     'h264'
   );
-});
-
-test('adapts legacy playback reports before forwarding them', () => {
-  const current = mount('RTP_H264');
-  const video = current.ref.current;
-  const pipeline = { currentTime: 2 };
-  const legacy = globalThis.__legacyPlaybackProps;
-  legacy.onPlaying({
-    el: video,
-    width: 1920,
-    height: 1080,
-    volume: 0,
-    pipeline,
-    range: [8, 19],
-    formatSupportsAudio: true
-  });
-
-  const [report] = current.reports;
-  assert.equal(report.el, video);
-  assert.equal(report.width, 1920);
-  assert.equal(report.height, 1080);
-  assert.equal(report.volume, 0);
-  assert.equal(report.timeline.start, 8);
-  assert.equal(report.timeline.end, 19);
-  assert.equal(report.timeline.readCurrentTime(), 2);
-  assert.equal('pipeline' in report, false);
-  assert.equal('formatSupportsAudio' in report, false);
 });
 
 test('native images report dimensions and MP4 reports an additional live timeline', () => {
@@ -500,8 +425,8 @@ test('native images report dimensions and MP4 reports an additional live timelin
   }
 });
 
-test('supports explicit native video-only testing and cleans up replaced playback requests', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+test('supports explicit video-only playback and cleans up replaced requests', () => {
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   const first = globalThis.__h264Playback;
   assert.equal(first.video, current.ref.current);
   assert.equal(first.video.tagName, 'VIDEO');
@@ -509,7 +434,6 @@ test('supports explicit native video-only testing and cleans up replaced playbac
   assert.equal(new URL(first.urls.url).searchParams.get('videocodec'), 'h264');
   assert.equal(first.options.audio, false);
   assert.equal(new URL(first.urls.url).searchParams.get('audio'), '0');
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
   Object.defineProperties(first.video, {
     videoWidth: { value: 1280 },
     videoHeight: { value: 720 }
@@ -532,8 +456,8 @@ test('supports explicit native video-only testing and cleans up replaced playbac
   assert.equal(current.ref.current, null);
 });
 
-test('uses native H.264 with optional AAC when neither testing flag is set', () => {
-  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+test('requests optional AAC by default and reports the muted initial volume', () => {
+  const current = mount('RTP_H264');
   const stream = globalThis.__h264Playback;
   assert.equal(stream.options.audio, true);
   const url = new URL(stream.urls.url);
@@ -541,7 +465,6 @@ test('uses native H.264 with optional AAC when neither testing flag is set', () 
   assert.equal(url.searchParams.get('camera'), '2');
   assert.equal(current.props.request.parameters.audio, undefined);
   assert.equal(stream.video.muted, true);
-  assert.equal(globalThis.__legacyPlaybackProps, undefined);
   stream.options.onAudioSelected(true);
   Object.defineProperties(stream.video, {
     videoWidth: { value: 1280, configurable: true },
@@ -569,7 +492,7 @@ test('uses native H.264 with optional AAC when neither testing flag is set', () 
 });
 
 test('honors explicit audio parameters on native H.264 requests', () => {
-  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const current = mount('RTP_H264');
   const first = globalThis.__h264Playback;
   current.rerender({ request: {
     ...current.props.request, parameters: { camera: '2', audio: '0' }
@@ -586,7 +509,7 @@ test('honors explicit audio parameters on native H.264 requests', () => {
     timeline: current.reports[0].timeline }]);
   current.view.unmount();
 
-  const explicit = mount('RTP_H264', NativePlaybackArea);
+  const explicit = mount('RTP_H264', { camera: '2', audio: '0' });
   explicit.rerender({ request: {
     ...explicit.props.request, parameters: { camera: '2', audio: '1' }
   } });
@@ -595,23 +518,15 @@ test('honors explicit audio parameters on native H.264 requests', () => {
   assert.equal(new URL(enabled.urls.url).searchParams.get('audio'), '1');
 });
 
-test('does not apply native audio testing defaults to other playback formats', () => {
-  const current = mount('MP4_H264', NativeAudioPlaybackArea);
+test('does not apply H.264 audio defaults to other playback formats', () => {
+  const current = mount('MP4_H264');
   assert.equal(new URL(globalThis.__mp4Playback.src).searchParams.has('audio'), false);
   current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
   assert.equal(new URL(globalThis.__jpegPlayback.urls.url).searchParams.has('audio'), false);
 });
 
-test('keeps explicit audio parameters unchanged in the upstream comparison route', () => {
-  const current = mount('RTP_H264');
-  const request = { ...current.props.request, parameters: { audio: '1', camera: '2' } };
-  current.rerender({ request });
-  assert.equal(globalThis.__legacyPlaybackProps.parameters, request.parameters);
-  assert.equal(globalThis.__h264Playback, undefined);
-});
-
 test('does not report playback or volume after native H.264 termination', () => {
-  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const current = mount('RTP_H264');
   const endings = [];
   current.rerender({ onEnded: (retry) => endings.push(retry) });
   const stream = globalThis.__h264Playback;
@@ -633,7 +548,7 @@ test('does not report playback or volume after native H.264 termination', () => 
 });
 
 test('ignores late native H.264 callbacks after replacing a request', () => {
-  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const current = mount('RTP_H264');
   const endings = [];
   const onEnded = (retry) => endings.push(retry);
   current.rerender({ onEnded });
@@ -655,9 +570,9 @@ test('ignores late native H.264 callbacks after replacing a request', () => {
 });
 
 test('reports mapped recording positions and replaces the clock on seek', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   assert.equal(globalThis.__h264Playback.options.onRecordingClock, undefined);
-  const request = { ...current.props.request, parameters: { recordingid: 'recording' } };
+  const request = { ...current.props.request, parameters: { recordingid: 'recording', audio: '0' } };
   current.rerender({ request });
   const first = globalThis.__h264Playback;
   assert.equal(new URL(first.urls.url).searchParams.get('recordingid'), 'recording');
@@ -693,9 +608,9 @@ test('reports mapped recording positions and replaces the clock on seek', () => 
 });
 
 test('does not report a guessed recording timeline without clock metadata', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   current.rerender({ request: {
-    ...current.props.request, parameters: { recordingid: 'recording' }
+    ...current.props.request, parameters: { recordingid: 'recording', audio: '0' }
   } });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
@@ -706,9 +621,9 @@ test('does not report a guessed recording timeline without clock metadata', () =
 });
 
 test('publishes recording metadata once even if playback was already reported', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   current.rerender({ request: {
-    ...current.props.request, parameters: { recordingid: 'recording' }
+    ...current.props.request, parameters: { recordingid: 'recording', audio: '0' }
   } });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
@@ -729,7 +644,7 @@ test('publishes recording metadata once even if playback was already reported', 
 });
 
 test('reads native video metrics without publishing new playback properties', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
     videoWidth: { value: 640 }, videoHeight: { value: 480 }
@@ -747,7 +662,7 @@ test('reads native video metrics without publishing new playback properties', ()
 });
 
 test('forwards opt-in command retries to both native RTSP formats', () => {
-  const current = mount('RTP_H264', NativePlaybackArea);
+  const current = mount('RTP_H264', { camera: '2', audio: '0' });
   assert.equal(globalThis.__h264Playback.options.autoRetry, true);
   current.rerender({ autoRetry: false });
   assert.equal(globalThis.__h264Playback.options.autoRetry, false);
@@ -758,9 +673,10 @@ test('forwards opt-in command retries to both native RTSP formats', () => {
 });
 
 test('reports an open-ended live timeline for native H.264 with and without audio', () => {
-  for (const Component of [NativePlaybackArea, NativeAudioPlaybackArea]) {
-    const current = mount('RTP_H264', Component);
+  for (const audio of ['0', '1']) {
+    const current = mount('RTP_H264', { camera: '2', audio });
     const stream = globalThis.__h264Playback;
+    stream.options.onAudioSelected(audio === '1');
     Object.defineProperties(stream.video, {
       videoWidth: { value: 640, configurable: true },
       videoHeight: { value: 480 }
@@ -768,6 +684,7 @@ test('reports an open-ended live timeline for native H.264 with and without audi
     assert.equal(stream.options.onRecordingClock, undefined);
     stream.video.currentTime = 2;
     testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+    assert.equal(current.reports[0].volume, audio === '1' ? 0 : undefined);
     const timeline = current.reports[0].timeline;
     assert.equal(timeline.start, undefined);
     assert.equal(timeline.end, undefined);
@@ -907,7 +824,7 @@ test('retains RTSP recording progress and seeking', () => {
 });
 
 test('shows volume only when an audio track was selected for the active request', () => {
-  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const current = mount('RTP_H264');
   const first = globalThis.__h264Playback;
   first.options.onAudioSelected(false);
   Object.defineProperties(first.video, {
