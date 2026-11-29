@@ -25,7 +25,7 @@ export const createRtcpTrackClock = (clockRate: number) => {
     }
   };
 
-  /* Use the RTP timestamp that establishes the track timeline origin,
+  /* Use the RTP timestamp of the timed sample chosen for alignment,
    * not necessarily the first packet received from the source.
    */
   const setAnchor = (rtpTimestamp: number) => {
