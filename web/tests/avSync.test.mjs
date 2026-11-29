@@ -239,3 +239,28 @@ test('closes on a muxing failure after synchronization', () => {
   assert.throws(() => sync.finish(), /closed/);
   sync.close();
 });
+
+test('binds RTP sources before the first timed sample and retains matching reports', () => {
+  const sync = createAvSync(audioFormat);
+  sync.pushReport('video', report(1, 0xfffffff0));
+  sync.bindSource('video', 1);
+  sync.bindSource('audio', 2);
+  sync.pushReport('audio', report(2, 42, 0x40000000));
+  sync.pushReport('video', report(9, 0xfffffff0));
+  sync.pushReport('audio', report(9, 42));
+  assert.equal(sync.hasAnchor('video'), false);
+  assert.equal(sync.hasAnchor('audio'), false);
+  assert.deepEqual(sync.pushVideo(video()), []);
+  assert.equal(sync.hasAnchor('video'), true);
+  const output = sync.pushAudio(audio());
+  assert.equal(sync.hasAnchor('audio'), true);
+  assert.deepEqual(output.filter((segment) => !segment.initialization).map(decodeTime), [0n, 12000n]);
+  sync.finish();
+});
+
+test('rejects a source change before any timed sample is emitted', () => {
+  const sync = createAvSync(audioFormat);
+  sync.bindSource('audio', 2);
+  assert.throws(() => sync.bindSource('audio', 3), /source change/);
+  assert.throws(() => sync.pushAudio(audio()), /closed/);
+});

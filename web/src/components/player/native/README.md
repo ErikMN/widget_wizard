@@ -283,18 +283,32 @@ does not correct ongoing clock drift. The caller handles source
 termination and creates a new coordinator after seeking or reconnecting.
 See [RFC 3550 section 6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1)
 and the upstream [MP4 muxer](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/index.ts)
-for sender report based alignment. RTSP audio selection and playback
-integration remain separate work.
+for sender report based alignment.
 
 `rtsp/h264/h264VideoStream.ts` connects the RTSP session, access unit
-assembler, track timeline, AVC muxer and sink for video-only playback.
+assembler, track timeline, AVC muxer and sink.
 It selects H.264 at 90 kHz with a supported packetization mode.
-A source change ends playback rather than combining independent clocks.
-Recoverable timing errors discard the affected run and wait for another
-IDR without reconnecting. Playback must advance within 30 seconds.
-RTCP goodbye drains final timing only after an undamaged end-of-stream
-NAL; otherwise pending pictures are discarded. Known durations are
-used at completion, without inventing a final interval.
+The optional `audio: true` setting also requires supported AAC-hbr
+audio and aggregate RTSP control. The caller must request audio in
+the stream URL. Both tracks use one session and the negotiated RTP
+and RTCP channels; the synchronization coordinator supplies separate
+MP4 streams to the sink. Default playback remains video-only.
+A source change on either selected track ends playback rather than
+combining independent clocks. Recoverable video timing errors discard
+the affected run and wait for another IDR without reconnecting.
+Playback must advance within 30 seconds, including while awaiting
+initial sender reports. Bind each source on its first selected RTP
+packet so unrelated reports cannot replace its matching report while
+media is being assembled. Each selected source ends independently at
+RTCP goodbye. A source ending without a timed sample and matching
+report fails immediately when audio is selected. Video drains final
+timing only after an undamaged
+end-of-stream NAL; audio discards any partial AU. Known durations
+are used without inventing a final interval. The session and sink
+finish normally only after both selected sources have ended. Missing
+reports or a stalled remaining track fail rather than silently dropping
+audio.
+The React caller does not enable audio yet.
 `RtpH264Video.tsx` owns the video element and reports intrinsic
 dimensions on playback and resize. The legacy route remains active
 until audio, recording controls, statistics and interoperability
