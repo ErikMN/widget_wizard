@@ -177,13 +177,22 @@ export const createMp4Sink = (
     /* Examine the first common range at or after the playhead. Do not
      * discard a video random access point merely because audio is late.
      */
+    /* MSE section 10.2 extends each final range to the longest
+     * buffered end only after endOfStream. Range starts still need
+     * their original run boundaries.
+     */
+    const finalEnd = mediaEnded && videoRanges.length && audioRanges?.length
+      ? Math.max(videoRanges.end(videoRanges.length - 1), audioRanges.end(audioRanges.length - 1))
+      : undefined;
+    const rangeEnd = (ranges: TimeRanges, index: number) =>
+      finalEnd !== undefined && index === ranges.length - 1 ? finalEnd : ranges.end(index);
     let v = 0;
     let a = 0;
     while (v < videoRanges.length && (!audioRanges || a < audioRanges.length)) {
       const start = audioRanges
         ? Math.max(videoRanges.start(v), audioRanges.start(a)) : videoRanges.start(v);
       const end = audioRanges
-        ? Math.min(videoRanges.end(v), audioRanges.end(a)) : videoRanges.end(v);
+        ? Math.min(rangeEnd(videoRanges, v), rangeEnd(audioRanges, a)) : videoRanges.end(v);
       if (start < end && end > video.currentTime) {
         /* Confirm each future range at its own start, even if another
          * track begins later and determines the common range start.
@@ -198,7 +207,7 @@ export const createMp4Sink = (
         }
         return;
       }
-      if (!audioRanges || videoRanges.end(v) <= audioRanges.end(a)) {
+      if (!audioRanges || rangeEnd(videoRanges, v) <= rangeEnd(audioRanges, a)) {
         v++;
       } else {
         a++;
@@ -267,7 +276,11 @@ export const createMp4Sink = (
       buffer.remove(0, removeUntil);
       return true;
     }
-    if (bufferedAhead(ranges) > BUFFER_AHEAD) {
+    /* Once both producers have finished, the shorter track can
+     * prevent the playhead from advancing until endOfStream.
+     * Drain the already bounded final queue in separate-track mode.
+     */
+    if (bufferedAhead(ranges) > BUFFER_AHEAD && !(finishing && audioTrack)) {
       return false;
     }
     if (segment.mime !== track.mime) {
@@ -333,6 +346,8 @@ export const createMp4Sink = (
           source.endOfStream();
           if (video.ended) {
             onVideoEnded();
+          } else {
+            advanceAcrossGap();
           }
         }
         return;

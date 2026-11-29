@@ -298,7 +298,13 @@ Unresolved gaps fail through the playback deadline.
 
 Codec changes require a supported initialization segment and
 SourceBuffer.changeType on the affected track. Finish drains both
-queues before endOfStream. If only one selected track has samples,
+queues before endOfStream. In separate-track mode drain the bounded
+final queue without the buffer-ahead limit after both producers finish.
+Otherwise the shorter track can stall playback before endOfStream,
+which is when MSE extends the final buffered intersection
+(section 10.2). Gap handling follows that final intersection but
+still requires confirmed run boundaries. Quota handling remains
+active. If only one selected track has samples,
 finish fails rather than waiting for a blocked queue to drain.
 An empty stream completes without waiting for video. Stop discards
 queued media and releases the URL. Browser validation of gap handling,
@@ -353,7 +359,9 @@ end-of-stream NAL; audio discards any partial AU. Known durations
 are used without inventing a final interval. The session and sink
 finish normally only after both selected sources have ended. Missing
 reports or a stalled remaining track fail rather than silently dropping
-audio.
+audio. Normal recording completion does not request automatic replay.
+A long unmatched tail can still exceed the pending queue limit before
+both sources end; fail rather than buffer without a bound.
 `RtpH264Video.tsx` owns the video element and reports intrinsic
 dimensions on playback and resize. When audio is requested it also
 reports the current effective volume, initially zero, for the existing

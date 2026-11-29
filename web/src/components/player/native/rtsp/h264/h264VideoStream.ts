@@ -29,6 +29,7 @@ export const startH264VideoStream = (
   onEnded: (retry: boolean) => void,
   options?: {
     readonly audio: boolean;
+    readonly recording?: boolean;
     readonly onRecordingClock?: (clock: RecordingClock) => void;
   }
 ): (() => void) => {
@@ -239,7 +240,7 @@ export const startH264VideoStream = (
   };
 
   try {
-    sink = createMp4Sink(video, () => end(true), fail, { separateTracks: withAudio });
+    sink = createMp4Sink(video, () => end(!options?.recording), fail, { separateTracks: withAudio });
     video.addEventListener('timeupdate', progress);
     stopSession = startRtspSession(urls, offset, {
       selectTracks: (description) => {

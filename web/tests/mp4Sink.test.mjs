@@ -569,3 +569,64 @@ test('counts the active append in the shared limit until updateend', () => {
   assert.deepEqual(stream.buffer.operations, [['append', 1]]);
   assert.equal(stream.errors.length, 0);
 });
+
+test('drains a bounded final queue when the other track ends earlier', () => {
+  for (const shorterAudio of [false, true]) {
+    const stream = setup(true);
+    const audio = stream.source.audioBuffer;
+    stream.source.open();
+    stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+      videoSegment(3), audioSegment(4)]);
+    stream.buffer.complete();
+    audio.complete();
+    stream.buffer.ranges = [[0, shorterAudio ? 20 : 1]];
+    stream.buffer.complete();
+    audio.ranges = [[0, shorterAudio ? 1 : 20]];
+    audio.complete();
+    const longer = shorterAudio ? stream.buffer : audio;
+    const segment = shorterAudio ? videoSegment : audioSegment;
+    stream.video.currentTime = 1;
+    stream.sink.push([segment(5), segment(6)]);
+    assert.equal(longer.updating, false);
+    stream.sink.finish();
+    assert.equal(longer.updating, true);
+    assert.deepEqual(longer.operations.at(-1), ['append', 5]);
+    longer.complete();
+    assert.deepEqual(longer.operations.at(-1), ['append', 6]);
+    longer.complete();
+    assert.equal(stream.source.readyState, 'ended');
+    assert.equal(stream.ended, 0);
+    stream.video.dispatchEvent(new Event('ended'));
+    assert.equal(stream.ended, 1);
+    assert.deepEqual(stream.errors, []);
+  }
+});
+
+test('uses final track intersection after endOfStream without skipping unconfirmed gaps', () => {
+  for (const shorterAudio of [false, true]) {
+    for (const confirmed of [false, true]) {
+      const stream = setup(true);
+      const audio = stream.source.audioBuffer;
+      stream.source.open();
+      const videoMetadata = { randomAccessTime: shorterAudio ? 3 : 0,
+        startsRun: shorterAudio ? confirmed : true };
+      const audioMetadata = { randomAccessTime: shorterAudio ? 0 : 3,
+        startsRun: shorterAudio ? true : confirmed };
+      stream.sink.push([videoSegment(1, true), audioSegment(2, true),
+        videoSegment(3, false, videoMetadata), audioSegment(4, false, audioMetadata)]);
+      stream.buffer.complete();
+      audio.complete();
+      stream.buffer.ranges = shorterAudio ? [[0, 1], [3, 5]] : [[0, 1]];
+      stream.buffer.complete();
+      audio.ranges = shorterAudio ? [[0, 1]] : [[0, 1], [3, 5]];
+      audio.complete();
+      stream.video.currentTime = 1;
+      stream.video.dispatchEvent(new Event('waiting'));
+      assert.equal(stream.video.currentTime, 1);
+      stream.sink.finish();
+      assert.equal(stream.source.readyState, 'ended');
+      assert.equal(stream.video.currentTime, confirmed ? 3 : 1);
+      stream.sink.stop();
+    }
+  }
+});
