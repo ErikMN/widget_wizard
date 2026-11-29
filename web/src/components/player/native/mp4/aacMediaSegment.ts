@@ -3,7 +3,6 @@
  */
 import type { AacAccessUnit } from '../rtsp/aac/aacDepacketizer';
 import { AAC_TRACK_ID } from './aacTrack';
-import { box } from './mp4Boxes';
 import { createSampleFragment } from './mp4SampleFragment';
 
 export const createAacMediaSegment = (
@@ -14,5 +13,5 @@ export const createAacMediaSegment = (
     throw new Error('Invalid MP4 AAC sample');
   }
   return createSampleFragment(AAC_TRACK_ID, sequence, decodeTime,
-    unit.duration, 0x02000000, box('mdat', unit.data));
+    unit.duration, 0x02000000, [unit.data]);
 };

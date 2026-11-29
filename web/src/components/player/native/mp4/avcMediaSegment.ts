@@ -7,7 +7,7 @@
  */
 import type { H264TimedSample } from '../rtsp/h264/h264TimedSample';
 import { AVC_TRACK_ID } from './avcInitialization';
-import { box, u32 } from './mp4Boxes';
+import { u32 } from './mp4Boxes';
 import { createSampleFragment } from './mp4SampleFragment';
 
 export const createAvcMediaSegment = (
@@ -49,9 +49,8 @@ export const createAvcMediaSegment = (
   if (!hasSlice) {
     throw new Error('MP4 AVC sample has no coded picture');
   }
-  const mdat = box('mdat', ...parts);
   /* sample_depends_on and sample_is_non_sync_sample. */
   const flags = sample.unit.isIdr ? 0x02000000 : 0x01010000;
   return createSampleFragment(AVC_TRACK_ID, sequence, decodeTime,
-    sample.duration, flags, mdat, sample.compositionOffset);
+    sample.duration, flags, parts, sample.compositionOffset);
 };
