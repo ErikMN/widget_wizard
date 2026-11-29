@@ -120,7 +120,7 @@ async function until(predicate) {
   assert.fail('Expected stream operation did not complete');
 }
 
-function setup({ contentType = mime, status = 200, open = true } = {}) {
+function setup({ contentType = mime, status = 200, open = true, rejectFetch = false } = {}) {
   let source;
   let revoked = 0;
   const endReports = [];
@@ -135,6 +135,7 @@ function setup({ contentType = mime, status = 200, open = true } = {}) {
   globalThis.MediaSource = TestMediaSource;
   globalThis.fetch = async (src, options) => {
     request = { src, ...options };
+    if (rejectFetch) throw new TypeError('Connection failed');
     options.signal.addEventListener('abort', () => {
       streamController.error(options.signal.reason);
     });
@@ -341,4 +342,59 @@ test('uses the AV1 response MIME type with the same MP4 stream helper', async ()
   assert.deepEqual(stream.source.buffer.operations, [['append', 1, 2]]);
   assert.deepEqual(stream.endReports, [true]);
   stream.stop();
+});
+
+test('reports initial connection failure as retryable', async () => {
+  const stream = setup({ rejectFetch: true });
+  await until(() => stream.ended === 1);
+  assert.deepEqual(stream.endReports, [true]);
+  assert.equal(stream.request.signal.aborted, true);
+  assert.equal(stream.source, undefined);
+});
+
+test('bounds stalled HTTP MP4 playback and releases the pending read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stream = setup();
+  await until(() => stream.revoked === 1);
+  t.mock.timers.tick(20000);
+  stream.video.currentTime = 1;
+  stream.video.dispatchEvent(new Event('timeupdate'));
+  t.mock.timers.tick(29999);
+  assert.equal(stream.ended, 0);
+  stream.video.dispatchEvent(new Event('timeupdate'));
+  t.mock.timers.tick(1);
+  await until(() => !stream.body.locked);
+  assert.deepEqual(stream.endReports, [true]);
+  assert.equal(stream.request.signal.aborted, true);
+  t.mock.timers.tick(60000);
+  assert.equal(stream.ended, 1);
+});
+
+test('times out stalled MediaSource initialization and cancels pending reads', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stream = setup({ open: false });
+  await until(() => stream.video.src === 'blob:test');
+  t.mock.timers.tick(30000);
+  await until(() => !stream.body.locked);
+  assert.deepEqual(stream.endReports, [true]);
+  assert.equal(stream.revoked, 1);
+});
+
+test('cancels the progress deadline on stop and normal completion', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = setup();
+  await until(() => stopped.revoked === 1);
+  stopped.stop();
+  await until(() => !stopped.body.locked);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(stopped.endReports, []);
+
+  const completed = setup();
+  completed.finish();
+  await until(() => completed.ended === 1);
+  t.mock.timers.tick(60000);
+  completed.video.dispatchEvent(new Event('error'));
+  completed.source.dispatchEvent(new Event('sourceclose'));
+  assert.deepEqual(completed.endReports, [true]);
+  completed.stop();
 });

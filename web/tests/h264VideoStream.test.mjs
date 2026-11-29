@@ -98,7 +98,7 @@ const urls = {
   websocketUrl: 'wss://camera/rtsp-over-websocket',
   tokenUrl: 'https://camera/axis-cgi/rtspwssession.cgi'
 };
-const setup = (audio = false, recording = false, offset = 0, sourceType = TestSource) => {
+const setup = (audio = false, recording = false, offset = 0, sourceType = TestSource, autoRetry = false) => {
   let socket;
   let source;
   const ended = [];
@@ -114,7 +114,7 @@ const setup = (audio = false, recording = false, offset = 0, sourceType = TestSo
   URL.revokeObjectURL = () => {};
   const stop = startH264VideoStream(video, urls, offset, (retry) => ended.push(retry),
     {
-      audio, recording, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined,
+      audio, recording, autoRetry, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined,
       onMetrics: (update) => metrics.push(update),
       onAudioSelected: (selected) => audioSelections.push(selected)
     });
@@ -708,6 +708,16 @@ test('does not retry a recording without its negotiated audio', async (t) => {
   t.mock.timers.tick(30000);
   assert.equal(stream.socket, first);
   assert.deepEqual(stream.ended, [false]);
+});
+
+test('requests live recovery for transport interruption but not for recordings', async () => {
+  for (const [recording, autoRetry, expected] of [[false, true, true], [false, false, false], [true, true, false]]) {
+    const stream = setup(false, recording, 0, TestSource, autoRetry);
+    await play(stream);
+    stream.socket.dispatchEvent(new Event('error'));
+    assert.deepEqual(stream.ended, [expected]);
+    assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  }
 });
 
 test('cancels the video-only startup fallback without requesting another session', async (t) => {

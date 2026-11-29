@@ -359,13 +359,13 @@ const sdp = [
   'm=audio 0 RTP/AVP 0', 'a=control:audio',
   'm=video 0 RTP/AVP 26', 'a=control:video'
 ].join('\r\n');
-const start = (streamUrls = urls) => {
+const start = (streamUrls = urls, autoRetry = false) => {
   globalThis.WebSocket = TestSocket;
   const surface = createCanvas();
   const reports = [];
   const ended = [];
   const stop = startJpegStream(surface.canvas, streamUrls, 5,
-    (properties) => reports.push(properties), (retry) => ended.push(retry));
+    (properties) => reports.push(properties), (retry) => ended.push(retry), autoRetry);
   stops.push(stop);
   return { ...surface, socket: sockets.at(-1), reports, ended, stop };
 };
@@ -588,7 +588,7 @@ test('allows a recording gap beyond the live timeout and preserves completion or
   assert.deepEqual(current.ended, []);
   t.mock.timers.tick(1);
   await resolveDecode(1);
-  assert.deepEqual(current.ended, [true]);
+  assert.deepEqual(current.ended, [false]);
 });
 
 test('a stalled recording decode times out and cannot draw after failure', async (t) => {
@@ -611,4 +611,15 @@ test('stopping cancels the live progress deadline', (t) => {
   renderer.stop();
   t.mock.timers.tick(60000);
   assert.deepEqual(errors, []);
+});
+
+test('requests live recovery on socket interruption only when enabled', async (t) => {
+  useClock(t);
+  for (const autoRetry of [false, true]) {
+    const stream = start(urls, autoRetry);
+    await play(stream.socket);
+    stream.socket.dispatchEvent(new Event('error'));
+    assert.deepEqual(stream.ended, [autoRetry]);
+    assert.equal(stream.socket.closeCount, 1);
+  }
 });

@@ -11,6 +11,7 @@ import { createAacDepacketizer } from '../aac/aacDepacketizer';
 import { parseAacFormat, type AacFormat } from '../aac/aacFormat';
 import { createAacTrackTimeline } from '../aac/aacTrackTiming';
 import { AvSyncStartupLimitError, createAvSync } from '../avSync';
+import { StreamInterruptedError } from '../../streamError';
 import { createMp4Sink } from '../../mp4/mp4Sink';
 import { parseRtpPacket } from '../rtp';
 import { parseRtcpPackets } from '../rtcp';
@@ -112,7 +113,7 @@ const startH264Attempt = (
         return;
       }
       console.error('RTP H.264 playback failed:', error);
-      end(false);
+      end(!options?.recording && options?.autoRetry === true && error instanceof StreamInterruptedError);
     }
   };
 
@@ -121,7 +122,7 @@ const startH264Attempt = (
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!recoverAudioStartup()) {
-        fail(new Error('RTP H.264 playback did not advance'));
+        fail(new StreamInterruptedError('RTP H.264 playback did not advance'));
       }
     }, 30000);
   };
