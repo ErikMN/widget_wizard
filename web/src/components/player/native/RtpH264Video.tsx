@@ -14,13 +14,14 @@ interface RtpH264VideoProps {
   readonly offset: number;
   readonly audio?: boolean;
   readonly recording?: boolean;
+  readonly autoRetry?: boolean;
   readonly onPlaying: (properties: PlaybackProperties) => void;
   readonly onEnded: (retry: boolean) => void;
 }
 
 /* The video belongs to one playback request. */
 export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
-  ({ urls, offset, audio = false, recording = false, onPlaying, onEnded }, ref) => {
+  ({ urls, offset, audio = false, recording = false, autoRetry = false, onPlaying, onEnded }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useImperativeHandle(ref, () => videoRef.current!, []);
     const url = urls?.url;
@@ -94,7 +95,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       const stop = startH264VideoStream(
         video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
         {
-          audio, recording,
+          audio, recording, autoRetry,
           onRecordingClock: recording ? onRecordingClock : undefined,
           onMetrics: (update) => {
             if (!ended) {
@@ -107,7 +108,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         detach();
         stop();
       };
-    }, [url, websocketUrl, tokenUrl, offset, audio, recording, onPlaying, onEnded]);
+    }, [url, websocketUrl, tokenUrl, offset, audio, recording, autoRetry, onPlaying, onEnded]);
 
     return (
       <video

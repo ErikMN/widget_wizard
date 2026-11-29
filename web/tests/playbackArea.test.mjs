@@ -37,8 +37,8 @@ export const startHttpMp4Stream = (video, src, onEnded) => {
 `;
 
 const jpegModule = `
-export const startJpegStream = (canvas, urls, offset, onPlaying, onEnded) => {
-  const stream = { canvas, urls, offset, onPlaying, onEnded, stopped: false };
+export const startJpegStream = (canvas, urls, offset, onPlaying, onEnded, autoRetry) => {
+  const stream = { canvas, urls, offset, onPlaying, onEnded, autoRetry, stopped: false };
   globalThis.__jpegPlayback = stream;
   return () => { stream.stopped = true; };
 };
@@ -691,4 +691,15 @@ test('reads native video metrics without publishing new playback properties', ()
   assert.equal(stream.stopped, true);
   stream.options.onMetrics({ frameRate: 99 });
   assert.deepEqual(read(), {});
+});
+
+test('forwards opt-in command retries to both native RTSP formats', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  assert.equal(globalThis.__h264Playback.options.autoRetry, true);
+  current.rerender({ autoRetry: false });
+  assert.equal(globalThis.__h264Playback.options.autoRetry, false);
+  current.rerender({ autoRetry: true });
+  assert.equal(globalThis.__h264Playback.options.autoRetry, true);
+  current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
+  assert.equal(globalThis.__jpegPlayback.autoRetry, true);
 });

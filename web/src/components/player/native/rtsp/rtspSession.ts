@@ -19,6 +19,8 @@ import { parseSdpDescription, type SdpDescription, type SdpTrack } from './sdp';
 /* Command and session timeouts are in milliseconds and seconds respectively. */
 const COMMAND_TIMEOUT = 10000;
 const DEFAULT_SESSION_TIMEOUT = 60;
+const MAX_UNAVAILABLE_RETRIES = 20;
+const RETRY_WINDOW = 30000;
 const encoder = new TextEncoder();
 
 /* Expose the response status so callers can decide whether to retry. */
@@ -57,7 +59,10 @@ interface SessionHandlers {
 interface PendingCommand {
   readonly sequence: number;
   readonly method: string;
+  readonly uri: string;
+  readonly headers: Record<string, string>;
   readonly complete: (response: RtspResponse) => void;
+  readonly retryDeadline: number;
 }
 
 const readSession = (value: string) => {
@@ -120,7 +125,8 @@ export const startRtspSession = (
     readonly tokenUrl: string;
   },
   offset: number,
-  handlers: SessionHandlers
+  handlers: SessionHandlers,
+  options?: { readonly retryUnavailable: boolean }
 ): (() => void) => {
   const controller = new AbortController();
   let connection: RtspConnection | undefined;
@@ -129,10 +135,13 @@ export const startRtspSession = (
   let sessionId: string | undefined;
   let sessionTimeout = DEFAULT_SESSION_TIMEOUT;
   let lastCommandSentAt = 0;
+  let lastSuccessfulCommandSentAt = 0;
+  let retries = 0;
   let controlUri = urls.url;
   let pending: PendingCommand | undefined;
   let commandTimer: ReturnType<typeof setTimeout> | undefined;
   let keepaliveTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let receiving = false;
   const tracks: RtspTrack[] = [];
   const channels = new Map<
@@ -143,8 +152,10 @@ export const startRtspSession = (
   const clearTimers = () => {
     clearTimeout(commandTimer);
     clearTimeout(keepaliveTimer);
+    clearTimeout(retryTimer);
     commandTimer = undefined;
     keepaliveTimer = undefined;
+    retryTimer = undefined;
     pending = undefined;
   };
 
@@ -187,13 +198,23 @@ export const startRtspSession = (
     method: string,
     uri: string,
     headers: Record<string, string>,
-    complete: PendingCommand['complete']
+    complete: PendingCommand['complete'],
+    retryDeadline?: number
   ) => {
     if (stopped) {
       return;
     }
     if (!connection || pending) {
       throw new Error('Invalid RTSP command state');
+    }
+    const now = performance.now();
+    const timeout = sessionId
+      ? Math.min(COMMAND_TIMEOUT, sessionTimeout * 1000)
+      : COMMAND_TIMEOUT;
+    const remaining = retryDeadline === undefined
+      ? timeout : Math.min(timeout, retryDeadline - now);
+    if (remaining <= 0) {
+      throw new RtspResponseError(method, 503);
     }
     const cseq = ++sequence;
     const requestHeaders: Record<string, string> = {
@@ -204,15 +225,15 @@ export const startRtspSession = (
       requestHeaders.Session = sessionId;
     }
     const request = serializeRtspRequest(method, uri, requestHeaders);
-    pending = { sequence: cseq, method, complete };
-    /* Do not wait longer than the session timeout for a session command. */
-    const timeout = sessionId
-      ? Math.min(COMMAND_TIMEOUT, sessionTimeout * 1000)
-      : COMMAND_TIMEOUT;
-    lastCommandSentAt = performance.now();
+    pending = {
+      sequence: cseq, method, uri, headers, complete,
+      retryDeadline: retryDeadline ?? now + RETRY_WINDOW
+    };
+    /* A retry must also fit the remaining session and retry deadline. */
+    lastCommandSentAt = now;
     commandTimer = setTimeout(
       () => fail(new Error(`RTSP ${method} timed out`)),
-      timeout
+      remaining
     );
     connection.send(request);
   };
@@ -295,6 +316,43 @@ export const startRtspSession = (
     );
   };
 
+  /* Axis v13.3.3 retries 503 responses up to twenty times, increasing
+   * the delay by 100 ms on each failure. Do not retry an unacknowledged
+   * command: its result is unknown. A completed 503 gets a new CSeq.
+   */
+  const retryUnavailable = (command: PendingCommand, response: RtspResponse): boolean => {
+    if (!options?.retryUnavailable || response.status !== 503 ||
+        retries >= MAX_UNAVAILABLE_RETRIES) {
+      return false;
+    }
+    let delay = (retries + 1) * 100;
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter !== undefined) {
+      /* Honor a numeric Retry-After. Do not retry early if the server
+       * supplied a date or another value we do not interpret.
+       */
+      if (!/^\d+$/.test(retryAfter)) {
+        return false;
+      }
+      delay = Math.max(delay, Number(retryAfter) * 1000);
+    }
+    const deadline = Math.min(command.retryDeadline, sessionId
+      ? lastSuccessfulCommandSentAt + sessionTimeout * 1000 : Infinity);
+    if (!Number.isFinite(delay) || performance.now() + delay >= deadline) {
+      return false;
+    }
+    retries++;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      try {
+        send(command.method, command.uri, command.headers, command.complete, deadline);
+      } catch (error) {
+        fail(error);
+      }
+    }, delay);
+    return true;
+  };
+
   const handleResponse = (response: RtspResponse) => {
     const command = pending;
     const cseq = response.headers.get('cseq');
@@ -313,7 +371,10 @@ export const startRtspSession = (
     commandTimer = undefined;
     pending = undefined;
     if (response.status >= 300) {
-      throw new RtspResponseError(command.method, response.status);
+      if (!retryUnavailable(command, response)) {
+        throw new RtspResponseError(command.method, response.status);
+      }
+      return;
     }
     const session = response.headers.get('session');
     if (session !== undefined && (sessionId || command.method === 'SETUP')) {
@@ -329,6 +390,7 @@ export const startRtspSession = (
     if (command.method === 'SETUP' && !sessionId) {
       throw new Error('Missing RTSP session identifier');
     }
+    lastSuccessfulCommandSentAt = lastCommandSentAt;
     command.complete(response);
   };
 
