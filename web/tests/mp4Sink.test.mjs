@@ -73,6 +73,8 @@ class TestSource extends EventTarget {
   readyState = 'closed';
   buffer = new TestBuffer();
   audioBuffer = new TestBuffer();
+  allocations = [];
+  rejectAudioAllocation = false;
   static isTypeSupported(type) { return type === mime || type === other || type === audioMime; }
   open() {
     this.readyState = 'open';
@@ -80,6 +82,11 @@ class TestSource extends EventTarget {
   }
   addSourceBuffer(type) {
     assert.ok(TestSource.isTypeSupported(type));
+    if (this.buffer.operations.length || this.audioBuffer.operations.length ||
+        (type === audioMime && this.rejectAudioAllocation)) {
+      throw new DOMException('Cannot allocate another SourceBuffer', 'QuotaExceededError');
+    }
+    this.allocations.push(type);
     return type === audioMime ? this.audioBuffer : this.buffer;
   }
   endOfStream() {
@@ -455,7 +462,8 @@ test('enforces the shared queue limit and validates routing atomically', () => {
     /storage limits/);
   assert.throws(() => stream.sink.push([audioSegment(2, true), segment(3, true)]), /segment track/);
   stream.source.open();
-  stream.buffer.complete();
+  assert.deepEqual(stream.source.allocations, []);
+  assert.deepEqual(stream.buffer.operations, []);
   assert.deepEqual(stream.source.audioBuffer.operations, []);
   stream.sink.stop();
   const single = setup();
@@ -559,7 +567,9 @@ test('counts the active append in the shared limit until updateend', () => {
   const stream = setup(true);
   stream.source.open();
   stream.sink.push([videoSegment(1, true)]);
+  assert.deepEqual(stream.buffer.operations, []);
   stream.sink.push(Array.from({ length: 511 }, () => audioSegment(2, true)));
+  assert.deepEqual(stream.source.allocations, [mime, audioMime]);
   assert.throws(() => stream.sink.push([videoSegment(3)]), /storage limits/);
   stream.buffer.complete();
   stream.sink.push([videoSegment(3)]);
@@ -629,4 +639,50 @@ test('uses final track intersection after endOfStream without skipping unconfirm
       stream.sink.stop();
     }
   }
+});
+
+test('allocates all selected buffers before appending any initialization', () => {
+  for (const opensFirst of [false, true]) {
+    const stream = setup(true);
+    if (opensFirst) stream.source.open();
+    stream.sink.push([videoSegment(1, true), videoSegment(3)]);
+    if (!opensFirst) stream.source.open();
+    assert.deepEqual(stream.source.allocations, []);
+    assert.deepEqual(stream.buffer.operations, []);
+    stream.sink.push([audioSegment(2, true), audioSegment(4)]);
+    assert.deepEqual(stream.source.allocations, [mime, audioMime]);
+    assert.deepEqual(stream.buffer.operations, [['append', 1]]);
+    stream.buffer.complete();
+    assert.deepEqual(stream.source.audioBuffer.operations, [['append', 2]]);
+    stream.source.audioBuffer.complete();
+    stream.buffer.complete();
+    stream.source.audioBuffer.complete();
+    assert.deepEqual(stream.errors, []);
+    stream.sink.stop();
+  }
+});
+
+test('does not append partially initialized tracks if allocation fails', () => {
+  const stream = setup(true);
+  stream.source.rejectAudioAllocation = true;
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true), audioSegment(2, true)]);
+  assert.deepEqual(stream.source.allocations, [mime]);
+  assert.deepEqual(stream.buffer.operations, []);
+  assert.deepEqual(stream.source.audioBuffer.operations, []);
+  assert.equal(stream.errors.length, 1);
+  assert.equal(stream.errors[0].name, 'QuotaExceededError');
+  assert.equal(stream.video.src, undefined);
+  stream.buffer.dispatchEvent(new Event('error'));
+  assert.equal(stream.errors.length, 1);
+});
+
+test('rejects incomplete initialization at finish instead of waiting indefinitely', () => {
+  const stream = setup(true);
+  stream.source.open();
+  stream.sink.push([videoSegment(1, true)]);
+  stream.sink.finish();
+  assert.match(stream.errors[0].message, /initialization for a selected track/);
+  assert.deepEqual(stream.source.allocations, []);
+  assert.deepEqual(stream.buffer.operations, []);
 });

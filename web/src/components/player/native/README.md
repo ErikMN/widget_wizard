@@ -280,7 +280,13 @@ discontinuity, without changing their media times.
 
 `mp4/mp4Sink.ts` accepts the existing single-buffer output or explicit
 `separateTracks` mode. Each selected track has its own SourceBuffer
-and append queue. Browser operations are serialized across buffers,
+and append queue. Allocate every selected SourceBuffer before appending
+any initialization segment. Browsers may reject additional buffers
+once their demuxer is initialized (see MSE addSourceBuffer and
+[Chromium ChunkDemuxer::AddId](https://chromium.googlesource.com/chromium/src/media/+/master/filters/chunk_demuxer.cc)).
+Wait for all selected initialization segments before allocating buffers;
+if allocation fails, stop without appending a partially initialized stream.
+Browser operations are serialized across buffers,
 alternating between tracks that can progress. A full video buffer
 does not block audio appends. The WebSocket producer cannot wait for
 the playhead, so a shared limit of 512 pending segments or 64 MiB
