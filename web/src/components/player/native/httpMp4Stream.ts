@@ -69,7 +69,11 @@ const bufferAhead = (buffered: TimeRanges, time: number): number => {
 export const startHttpMp4Stream = (
   video: HTMLVideoElement,
   src: string,
-  onEnded: (retry: boolean) => void
+  onEnded: (retry: boolean) => void,
+  metrics?: {
+    readonly onMime: (mime: string) => void;
+    readonly onBytes: (bytes: number) => void;
+  }
 ): (() => void) => {
   const controller = new AbortController();
   const { signal } = controller;
@@ -151,6 +155,7 @@ export const startHttpMp4Stream = (
       throw new Error(`Unsupported HTTP MP4 media type: ${mime}`);
     }
 
+    metrics?.onMime(mime);
     const reader = response.body.getReader();
     try {
       const source = new MediaSource();
@@ -202,6 +207,7 @@ export const startHttpMp4Stream = (
           return;
         }
         if (chunk.value.byteLength > 0) {
+          metrics?.onBytes(chunk.value.byteLength);
           const append = () =>
             waitForEvent(buffer, 'updateend', signal, () => {
               buffer.appendBuffer(chunk.value);

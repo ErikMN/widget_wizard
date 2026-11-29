@@ -155,14 +155,18 @@ function setup({ contentType = mime, status = 200, open = true, rejectFetch = fa
     assert.equal(url, 'blob:test');
     revoked++;
   };
+  const received = [];
+  const advertised = [];
   const stop = startHttpMp4Stream(video, 'https://camera/stream', (retry) => {
     endReports.push(retry);
-  });
+  }, { onMime: value => advertised.push(value), onBytes: value => received.push(value) });
 
   return {
     stop,
     video,
     body,
+    received,
+    advertised,
     get source() {
       return source;
     },
@@ -397,4 +401,16 @@ test('cancels the progress deadline on stop and normal completion', async (t) =>
   completed.source.dispatchEvent(new Event('sourceclose'));
   assert.deepEqual(completed.endReports, [true]);
   completed.stop();
+});
+
+test('reports actual HTTP media type and counts consumed chunks once', async () => {
+  const stream = setup({ contentType: av1Mime });
+  try {
+    stream.push(1, 2, 3);
+    await until(() => stream.source?.buffer.operations.length === 1);
+    assert.deepEqual(stream.advertised, [av1Mime]);
+    assert.deepEqual(stream.received, [3]);
+  } finally {
+    stream.stop();
+  }
 });

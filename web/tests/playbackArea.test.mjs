@@ -11,8 +11,8 @@ let PlaybackArea;
 let PlayerControls;
 
 const mp4Module = `
-export const startHttpMp4Stream = (video, src, onEnded) => {
-  const stream = { video, src, onEnded, stopped: false };
+export const startHttpMp4Stream = (video, src, onEnded, metrics) => {
+  const stream = { video, src, onEnded, metrics, stopped: false };
   globalThis.__mp4Playback = stream;
   return () => { stream.stopped = true; };
 };
@@ -410,9 +410,16 @@ test('native images report dimensions and MP4 reports an additional live timelin
 
     testing.act(() => media.dispatchEvent(new window.Event(event)));
     assert.equal(current.reports.length, 1);
-    const { timeline, ...properties } = current.reports[0];
+    const { timeline, readMetrics, ...properties } = current.reports[0];
     assert.deepEqual(properties, { el: media, width: 1280, height: 720 });
     if (format === 'MP4_H264' || format === 'MP4_AV1') {
+      assert.equal(typeof readMetrics, 'function');
+      const stream = globalThis.__mp4Playback;
+      const codec = format === 'MP4_AV1' ? 'av01.0.08M.08' : 'avc1.640033';
+      stream.metrics.onMime(`video/mp4; codecs="${codec}"`);
+      stream.metrics.onBytes(512);
+      assert.equal(readMetrics().receivedBytes, 512);
+      assert.match(readMetrics().encoding, new RegExp(codec));
       assert.equal(timeline.start, undefined);
       assert.equal(timeline.end, undefined);
       assert.equal(timeline.readCurrentTime(), 0);
@@ -422,6 +429,7 @@ test('native images report dimensions and MP4 reports an additional live timelin
       assert.equal(timeline, undefined);
     }
     current.view.unmount();
+    if (readMetrics) assert.deepEqual(readMetrics(), {});
   }
 });
 
