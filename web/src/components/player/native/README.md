@@ -69,6 +69,33 @@ available, the requested resolution is kept.
 See [VAPIX image parameters](https://developer.axis.com/vapix/network-video/parameter-management/image-api/)
 and the [AV1 integration guide](https://developer.axis.com/video-streaming-and-recording/av1/how-to-guides/integration-guide-av1/).
 
+## Recording clock
+
+`rtsp/recordingClock.ts` reads numeric NPT ranges and matching RTP-Info
+entries from the PLAY response. RFC 2326 relates the returned range
+start to the RTP timestamp, not necessarily the timestamp of the first
+packet. Compare absolute media control URLs using the RTSP default
+port and case-insensitive host names, without changing paths or queries.
+The upstream [RTSP session](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/rtsp-session/index.ts)
+also forwards the actual PLAY range to the caller.
+
+Map an emitted picture's RTP timestamp and MP4 presentation time to
+the recording clock. This accounts for a delayed first picture and
+decode lead without shifting the MP4 timestamps. This assumes normal
+forward playback. The caller must ensure the reference is within
+half an RTP timestamp cycle of the picture; modular arithmetic cannot
+detect a reference more than half a cycle away. Missing, live,
+ambiguous or unsupported metadata does not establish a mapping.
+A numeric open-ended range alone does not distinguish live playback
+from a recording.
+
+This helper is independent of transport and MediaSource. The playback
+pipeline and controls do not consume it yet. A later step will expose
+the mapped current and buffered positions and use a fresh session
+when seeking. See [RFC 2326](https://www.rfc-editor.org/rfc/rfc2326.html)
+(sections 3.2, 3.6 and 12.33), [RFC 3986 section 3.2.2](https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2)
+and [VAPIX recording playback](https://developer.axis.com/vapix/network-video/edge-storage-api/).
+
 ## Playback lifecycle
 
 A `PlaybackRequest` identifies the format, host, parameters, refresh
