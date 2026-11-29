@@ -186,9 +186,9 @@ NAL units have four-byte length prefixes; SPS and PPS are omitted from
 samples because the avc1 initialization segment contains the active sets.
 
 `mp4/avcMuxer.ts` emits initialization before the first IDR of each
-track timing run, including changes of active parameter sets. It chooses
-the media origin from the first sample's earliest timestamp and retains
-it and the fragment sequence across subsequent runs. Decode intervals
+track timing run, including changes of active parameter sets. For video-only output it chooses
+the media origin from the first sample's earliest timestamp. It retains
+that origin and the fragment sequence across subsequent runs. Decode intervals
 must not overlap; gaps between runs remain intact. Later samples must
 not precede the origin. The caller needs a new muxer for a new session
 or seek.
@@ -203,8 +203,8 @@ The muxer owns a copy of the AAC settings and common origin. It emits
 both track descriptions before the first video fragment and requires
 that initialization before accepting audio. Both tracks share one
 fragment sequence while retaining independent decode intervals.
-Video restarts repeat both track descriptions without resetting the
-muxer's audio clock. The caller orders input within each track and
+With combined output, video restarts repeat both track descriptions
+without resetting the muxer's audio clock. The caller orders input within each track and
 retains initial audio until video initialization. The muxer does not
 buffer or resynchronize samples.
 
@@ -213,8 +213,18 @@ boundaries for the buffer manager. This does not guarantee uninterrupted
 browser decoding: MSE section 5.5.8 can reset random access requirements
 for all tracks in a SourceBuffer after a decode timestamp discontinuity.
 Buffered ranges can also reflect the intersection of the track ranges.
-Combined playback requires a suitable sink and browser validation before
-integration.
+For a dedicated SourceBuffer per track, set `separateTracks` to emit independent
+initialization segments with `video/mp4` and `audio/mp4` MIME types.
+The first video sample emits both initializations before its fragment.
+Subsequent video runs repeat only video initialization, leaving the
+audio decoder description unchanged. Track identifiers, fragment
+sequence numbers and the common media origin are preserved. Each
+separate stream has increasing sequence numbers with gaps for fragments
+of the other track.
+The shared movie box writer in `mp4/mp4Initialization.ts` is used for
+single-track and combined initialization segments.
+Separate buffering and browser validation remain necessary before
+playback integration.
 
 `mp4/mp4Sink.ts` serializes pushed segments through SourceBuffer.
 The WebSocket producer cannot wait for the playhead, so the sink

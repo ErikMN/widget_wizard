@@ -8,6 +8,7 @@
 import type { AacFormat } from '../rtsp/aac/aacFormat';
 import { ascii, box, fullBox, joinBytes, u8, u16, u32 } from './mp4Boxes';
 import { dataInformation, emptySampleTable, unityMatrix } from './mp4TrackBoxes';
+import { createMp4Initialization } from './mp4Initialization';
 
 export const AAC_TRACK_ID = 2;
 
@@ -55,3 +56,9 @@ export const createAacTrack = (format: AacFormat) => {
     mdia
   );
 };
+
+/* A dedicated audio SourceBuffer needs its own initialization segment. */
+export const createAacInitialization = (format: AacFormat) => ({
+  mime: `audio/mp4; codecs="${format.codec}"`,
+  bytes: createMp4Initialization([{ id: AAC_TRACK_ID, bytes: createAacTrack(format) }])
+});
