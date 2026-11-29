@@ -38,7 +38,9 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       let playing = false;
       let width = 0;
       let height = 0;
-      let timeline: PlaybackTimeline | undefined;
+      /* Live playback uses the media element clock without a recording range. */
+      let timeline: PlaybackTimeline | undefined = recording
+        ? undefined : { readCurrentTime: () => video.currentTime };
       let reportedTimeline: PlaybackTimeline | undefined;
       let metrics: StreamMetrics = {};
       const readMetrics = () => metrics;

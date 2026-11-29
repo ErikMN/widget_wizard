@@ -364,9 +364,11 @@ audio. Normal recording completion does not request automatic replay.
 A long unmatched tail can still exceed the pending queue limit before
 both sources end; fail rather than buffer without a bound.
 `RtpH264Video.tsx` owns the video element and reports intrinsic
-dimensions on playback and resize. When audio is requested it also
-reports the current effective volume, initially zero, for the existing
-controls. Playback listeners are removed when the stream ends or the
+dimensions on playback and resize. Live streams report the media
+element clock with no recording range. The existing controls use this
+clock and the element's buffered ranges for the live progress bar.
+When audio is requested it also reports the current effective volume,
+initially zero, for the existing controls. Playback listeners are removed when the stream ends or the
 request is replaced. The VAPIX audio request is set by `PlaybackArea.tsx`;
 see [VAPIX video streaming](https://developer.axis.com/vapix/network-video/video-streaming/).
 The VAPIX DESCRIBE example omits the mandatory `streamtype` parameter
