@@ -20,6 +20,13 @@ export interface StreamMetrics {
   readonly encoding?: string;
   readonly frameRate?: number;
   readonly bitrate?: number;
+  readonly playbackFrameRate?: number;
+  readonly totalFrames?: number;
+  readonly droppedFrames?: number;
+  readonly droppedFramePercent?: number;
+  readonly bufferAhead?: number;
+  readonly startupTime?: number;
+  readonly uptime?: number;
 }
 
 /* Times are in seconds. The current time is relative to the range start. */
