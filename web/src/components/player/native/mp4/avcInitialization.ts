@@ -9,7 +9,8 @@ import type { AacFormat } from '../rtsp/aac/aacFormat';
 import type { H264Configuration } from '../rtsp/h264/h264Configuration';
 import { H264_CLOCK_RATE } from '../rtsp/h264/h264Timing';
 import { ascii, box, fullBox, joinBytes, u8, u16, u32 } from './mp4Boxes';
-import { dataInformation, emptySampleTable, trackExtends, unityMatrix } from './mp4TrackBoxes';
+import { dataInformation, emptySampleTable, unityMatrix } from './mp4TrackBoxes';
+import { createMp4Initialization } from './mp4Initialization';
 import { AAC_TRACK_ID, createAacTrack } from './aacTrack';
 
 export const AVC_TRACK_ID = 1;
@@ -71,21 +72,13 @@ export const createAvcInitialization = (configuration: H264Configuration, audio?
     ),
     mdia
   );
-  const tracks = [trak];
-  const extendsBoxes = [trackExtends(AVC_TRACK_ID)];
+  const tracks = [{ id: AVC_TRACK_ID, bytes: trak }];
   if (audio) {
-    tracks.push(createAacTrack(audio));
-    extendsBoxes.push(trackExtends(AAC_TRACK_ID));
+    tracks.push({ id: AAC_TRACK_ID, bytes: createAacTrack(audio) });
   }
-  const moov = box('moov',
-    fullBox('mvhd', 0, 0,
-      u32(0), u32(0), u32(H264_CLOCK_RATE), u32(0), u32(0x10000),
-      u16(0x100), new Uint8Array(10), unityMatrix, new Uint8Array(24), u32((audio ? AAC_TRACK_ID : AVC_TRACK_ID) + 1)
-    ),
-    ...tracks,
-    box('mvex', ...extendsBoxes)
-  );
-  const ftyp = box('ftyp', ascii('iso6'), u32(0), ascii('iso6'), ascii('avc1'), ascii('mp41'));
   const codecs = audio ? `${codec}, ${audio.codec}` : codec;
-  return { mime: `video/mp4; codecs="${codecs}"`, bytes: joinBytes(ftyp, moov) };
+  return {
+    mime: `video/mp4; codecs="${codecs}"`,
+    bytes: createMp4Initialization(tracks, 'avc1')
+  };
 };

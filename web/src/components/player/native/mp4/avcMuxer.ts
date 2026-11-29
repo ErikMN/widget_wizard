@@ -9,6 +9,7 @@ import type { AacFormat } from '../rtsp/aac/aacFormat';
 import type { AacTrackSample } from '../rtsp/aac/aacTrackTiming';
 import type { Mp4MediaOrigin } from './mp4MediaOrigin';
 import { createAacMediaSegment } from './aacMediaSegment';
+import { createAacInitialization } from './aacTrack';
 import type { H264TrackSample } from '../rtsp/h264/h264TrackTiming';
 import type { H264Configuration } from '../rtsp/h264/h264Configuration';
 import { createAvcInitialization } from './avcInitialization';
@@ -26,11 +27,14 @@ export interface Mp4Segment {
 
 /* With audio, the caller establishes a common origin before muxing and
  * submits the first video sample before any audio. Both tracks share
- * initialization and fragment sequence numbers, not decode clocks.
+ * fragment sequence numbers, not decode clocks. Separate track output
+ * uses one initialization per SourceBuffer and repeats only video
+ * initialization at video run boundaries.
  */
 export const createAvcMuxer = (audio?: {
   readonly format: AacFormat;
   readonly origin: Mp4MediaOrigin;
+  readonly separateTracks?: boolean;
 }) => {
   /* Own the fixed track settings for every initialization segment. */
   const audioFormat = audio ? {
@@ -38,6 +42,8 @@ export const createAvcMuxer = (audio?: {
     audioSpecificConfig: new Uint8Array(audio.format.audioSpecificConfig)
   } : undefined;
   const audioOrigin = audio ? { ...audio.origin } : undefined;
+  const separateTracks = audio?.separateTracks === true;
+  let audioMime: string | undefined;
   let configuration: H264Configuration | undefined;
   let mime: string | undefined;
   let origin: number | undefined;
@@ -61,7 +67,10 @@ export const createAvcMuxer = (audio?: {
     }
     const nextOrigin = origin ?? audioOrigin?.video ??
       Math.min(sample.presentationTimestamp, sample.decodeTimestamp);
-    const initialization = sample.startsRun ? createAvcInitialization(next, audioFormat) : undefined;
+    const initialization = sample.startsRun
+      ? createAvcInitialization(next, separateTracks ? undefined : audioFormat) : undefined;
+    const audioInitialization = separateTracks && audioFormat && !audioMime
+      ? createAacInitialization(audioFormat) : undefined;
     const nextMime = initialization?.mime ?? mime;
     if (!nextMime) {
       throw new Error('Missing MP4 AVC initialization');
@@ -70,6 +79,9 @@ export const createAvcMuxer = (audio?: {
     const output: Mp4Segment[] = [];
     if (initialization) {
       output.push({ ...initialization, initialization: true });
+    }
+    if (audioInitialization) {
+      output.push({ ...audioInitialization, initialization: true });
     }
     output.push({
       mime: nextMime,
@@ -80,10 +92,11 @@ export const createAvcMuxer = (audio?: {
       startsRun: sample.startsRun
     });
 
-    /* Update state only after both segments were constructed successfully. */
+    /* Update state only after all segments were constructed successfully. */
     origin = nextOrigin;
     configuration = next;
     mime = nextMime;
+    audioMime = audioInitialization?.mime ?? audioMime;
     decodeEnd = sample.decodeTimestamp + sample.duration;
     sequence++;
     return output;
@@ -108,7 +121,7 @@ export const createAvcMuxer = (audio?: {
     const bytes = createAacMediaSegment(sample.unit, sequence, decodeTime);
     audioDecodeEnd = timestamp + duration;
     sequence++;
-    return [{ mime, initialization: false, bytes }];
+    return [{ mime: audioMime ?? mime, initialization: false, bytes }];
   };
 
   return { push, pushAudio, readOrigin: () => origin };

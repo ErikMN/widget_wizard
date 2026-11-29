@@ -4,12 +4,14 @@ import { createServer } from 'vite';
 
 let server;
 let createAvcInitialization;
+let createAacInitialization;
 let configuration;
 let audioFormat;
 before(async () => {
   server = await createServer({ configFile: false, server: { middlewareMode: true } });
   const base = '/src/components/player/native';
   ({ createAvcInitialization } = await server.ssrLoadModule(base + '/mp4/avcInitialization.ts'));
+  ({ createAacInitialization } = await server.ssrLoadModule(base + '/mp4/aacTrack.ts'));
   const { parseH264Format } = await server.ssrLoadModule(base + '/rtsp/h264/h264Format.ts');
   const { createH264ParameterSetStore } = await server.ssrLoadModule(base + '/rtsp/h264/h264Configuration.ts');
   const { parseAacFormat } = await server.ssrLoadModule(base + '/rtsp/aac/aacFormat.ts');
@@ -82,4 +84,29 @@ test('leaves video-only initialization unchanged when audio is absent', () => {
 test('rejects rates that cannot be represented by the audio sample entry', () => {
   const format = audioFormat('1008', 96000);
   assert.throws(() => createAvcInitialization(configuration, format), /MP4 AAC sample entry/);
+  assert.throws(() => createAacInitialization(format), /MP4 AAC sample entry/);
+});
+
+test('preserves track descriptions when emitting independent initialization segments', () => {
+  for (const format of [audioFormat(), audioFormat('1210', 44100, 2)]) {
+    const combined = child(createAvcInitialization(configuration, format).bytes, 'moov');
+    const tracks = boxes(combined).filter((box) => box.type === 'trak');
+    const extensions = boxes(child(combined, 'mvex'));
+    const video = createAvcInitialization(configuration);
+    const audio = createAacInitialization(format);
+    assert.equal(audio.mime, 'audio/mp4; codecs="' + format.codec + '"');
+    for (const [index, result] of [video, audio].entries()) {
+      assert.deepEqual(boxes(result.bytes).map((box) => box.type), ['ftyp', 'moov']);
+      const moov = child(result.bytes, 'moov');
+      assert.deepEqual(boxes(moov).map((box) => box.type), ['mvhd', 'trak', 'mvex']);
+      assert.deepEqual(child(moov, 'trak'), tracks[index].data);
+      assert.deepEqual(boxes(child(moov, 'mvex')), [extensions[index]]);
+      const mvhd = child(moov, 'mvhd');
+      assert.equal(view(mvhd).getUint32(12), 90000);
+      assert.equal(view(mvhd).getUint32(mvhd.length - 4), index + 2);
+    }
+    const brands = child(audio.bytes, 'ftyp');
+    assert.equal(String.fromCharCode(...brands.subarray(0, 4)), 'iso6');
+    assert.equal(String.fromCharCode(...brands.subarray(8)), 'iso6mp41');
+  }
 });

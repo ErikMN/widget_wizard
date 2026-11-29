@@ -22,9 +22,8 @@ before(async () => {
   });
   const { parseH264Format } = await server.ssrLoadModule(base + '/rtsp/h264/h264Format.ts');
   const { createH264ParameterSetStore } = await server.ssrLoadModule(base + '/rtsp/h264/h264Configuration.ts');
-  configuration = () => createH264ParameterSetStore(parseH264Format(
-    'sprop-parameter-sets=Z0LACtolsBEAAAMAAQAAAwAUjxImoA==,aM4PyA=='
-  )).resolve(0);
+  configuration = (parameterSets = 'Z0LACtolsBEAAAMAAQAAAwAUjxImoA==,aM4PyA==') =>
+    createH264ParameterSetStore(parseH264Format('sprop-parameter-sets=' + parameterSets)).resolve(0);
 });
 after(async () => server?.close());
 
@@ -225,4 +224,81 @@ test('preserves RTCP alignment and signed AVC composition offsets in emitted fra
   assert.equal(decodeTime(reordered), 7200n);
   assert.equal(bytes.getUint8(76), 1);
   assert.equal(bytes.getInt32(100), -1800);
+});
+
+test('emits independent initialization segments and media MIME types for separate buffers', () => {
+  const config = configuration();
+  const format = audioFormat();
+  const origin = { video: -3600, audio: -1920n };
+  const muxer = createAvcMuxer({ format, origin, separateTracks: true });
+  assert.throws(() => muxer.pushAudio(audioSample(0n)), /initialization/);
+  const first = muxer.push(picture(config, 0, -3600, true));
+  assert.deepEqual(first.map((s) => s.initialization), [true, true, false]);
+  const videoMime = 'video/mp4; codecs="' + config.sps.info.codec + '"';
+  const audioMime = 'audio/mp4; codecs="mp4a.40.2"';
+  assert.deepEqual(first.map((s) => s.mime), [videoMime, audioMime, videoMime]);
+
+  const children = (data) => {
+    const boxes = [];
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    for (let offset = 0; offset < data.length;) {
+      const size = view.getUint32(offset);
+      assert.ok(size >= 8 && offset + size <= data.length);
+      const type = String.fromCharCode(...data.subarray(offset + 4, offset + 8));
+      boxes.push({ type, data: data.subarray(offset + 8, offset + size) });
+      offset += size;
+    }
+    return boxes;
+  };
+  for (const [index, id] of [[0, 1], [1, 2]]) {
+    const moov = children(first[index].bytes).find((box) => box.type === 'moov');
+    const tracks = children(moov.data).filter((box) => box.type === 'trak');
+    assert.equal(tracks.length, 1);
+    const tkhd = children(tracks[0].data).find((box) => box.type === 'tkhd').data;
+    assert.equal(new DataView(tkhd.buffer, tkhd.byteOffset).getUint32(12), id);
+    const mvex = children(moov.data).find((box) => box.type === 'mvex');
+    const extensions = children(mvex.data);
+    assert.equal(extensions.length, 1);
+    assert.equal(extensions[0].type, 'trex');
+    const trex = extensions[0].data;
+    assert.equal(new DataView(trex.buffer, trex.byteOffset).getUint32(4), id);
+  }
+
+  const [sound] = muxer.pushAudio(audioSample(0n, true));
+  assert.equal(sound.mime, audioMime);
+  assert.equal(trackId(sound), 2);
+  assert.equal(sequence(sound), 2);
+  assert.equal(decodeTime(sound), 1920n);
+
+  /* The same parameter sets with a different AVC level. */
+  const changed = configuration('Z0LAC9olsBEAAAMAAQAAAwAUjxImoA==,aM4PyA==');
+  const changedMime = 'video/mp4; codecs="' + changed.sps.info.codec + '"';
+  assert.notEqual(changedMime, videoMime);
+  const restart = muxer.push(picture(changed, 7200, 7200, true));
+  assert.deepEqual(restart.map((s) => s.initialization), [true, false]);
+  assert.ok(restart.every((s) => s.mime === changedMime));
+  assert.equal(sequence(restart[1]), 3);
+  const [next] = muxer.pushAudio(audioSample(1024n));
+  assert.equal(next.mime, audioMime);
+  assert.equal(sequence(next), 4);
+  assert.equal(decodeTime(next), 2944n);
+});
+
+test('retries separate-track startup without consuming initialization or sequence state', () => {
+  const config = configuration();
+  const muxer = createAvcMuxer({
+    format: audioFormat(), origin: { video: 0, audio: 0n }, separateTracks: true
+  });
+  const invalid = picture(config, 0, 0, true);
+  invalid.unit.nalUnits = [];
+  assert.throws(() => muxer.push(invalid), /no coded picture/);
+  assert.equal(muxer.readOrigin(), undefined);
+  assert.throws(() => muxer.pushAudio(audioSample(0n)), /initialization/);
+
+  const first = muxer.push(picture(config, 0, 0, true));
+  assert.deepEqual(first.map((s) => s.initialization), [true, true, false]);
+  assert.equal(sequence(first[2]), 1);
+  const [sound] = muxer.pushAudio(audioSample(0n, true));
+  assert.equal(sequence(sound), 2);
+  assert.equal(sound.mime, 'audio/mp4; codecs="mp4a.40.2"');
 });
