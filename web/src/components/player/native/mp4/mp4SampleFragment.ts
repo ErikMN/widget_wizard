@@ -14,16 +14,15 @@ export const createSampleFragment = (
   const offsets = compositionOffset === undefined ? [] :
     [version === 1 ? i32(compositionOffset) : u32(compositionOffset)];
   const fields = 0x000701 | (offsets.length ? 0x000800 : 0);
-  const moof = (dataOffset: number) => box('moof',
-    fullBox('mfhd', 0, 0, u32(sequence)),
-    box('traf',
-      fullBox('tfhd', 0, 0x020000, u32(trackId)),
-      fullBox('tfdt', 1, 0, u64(decodeTime)),
-      fullBox('trun', version, fields, u32(1), i32(dataOffset),
-        u32(duration), u32(mdat.length - 8), u32(flags), ...offsets)
-    )
-  );
-  /* The offset is relative to moof, and points past the mdat header. */
-  const header = moof(0);
-  return joinBytes(moof(header.length + 8), mdat);
+  const mfhd = fullBox('mfhd', 0, 0, u32(sequence));
+  const tfhd = fullBox('tfhd', 0, 0x020000, u32(trackId));
+  const tfdt = fullBox('tfdt', 1, 0, u64(decodeTime));
+  const trun = fullBox('trun', version, fields, u32(1), i32(0),
+    u32(duration), u32(mdat.length - 8), u32(flags), ...offsets);
+
+  /* Include the moof and traf box headers, then the mdat header. */
+  const moofSize = 8 + mfhd.length + 8 + tfhd.length + tfdt.length + trun.length;
+  /* The data offset follows the trun header, flags and sample count. */
+  trun.set(i32(moofSize + 8), 16);
+  return joinBytes(box('moof', mfhd, box('traf', tfhd, tfdt, trun)), mdat);
 };
