@@ -19,49 +19,54 @@ after(async () => {
   await server?.close();
 });
 
-test('reports the AV1 format and preserves the five existing labels', () => {
+test('identifies all six stream formats and distinguishes HTTP and RTP JPEG', () => {
   for (const [format, label] of [
-    ['JPEG', 'Still image'],
-    ['MJPEG', 'MJPEG'],
-    ['RTP_JPEG', 'MJPEG'],
+    ['JPEG', 'Still image (HTTP)'],
+    ['MJPEG', 'MJPEG (HTTP)'],
+    ['RTP_JPEG', 'MJPEG (RTSP over WebSocket)'],
     ['RTP_H264', 'RTSP (WebSocket)'],
     ['MP4_H264', 'MP4 (HTTP)'],
     ['MP4_AV1', 'MP4 (HTTP, AV1)']
   ]) {
-    assert.deepEqual(getStreamStats(format, 1920, 1080, 0, undefined), [
-      { name: 'Stream type', value: label },
-      { name: 'Resolution', value: '1920x1080' },
-      { name: 'Refreshed', value: 0, unit: 'time' }
-    ]);
+    const stats = getStreamStats(format, 1920, 1080, 0, undefined);
+    assert.deepEqual(stats[0], { section: 'Stream information', name: 'Stream type', value: label });
+    assert.deepEqual(stats[1], { section: 'Stream information', name: 'Resolution', value: '1920x1080' });
+    assert.deepEqual(stats.at(-1), { section: 'Transport', name: 'Refreshed', value: 0, unit: 'times' });
   }
 });
 
-test('formats encoding, frame rate, bitrate and volume with existing units', () => {
-  assert.deepEqual(
-    getStreamStats('RTP_H264', 1920, 1080, 2, 0.567, {
-      encoding: 'H.264 Main (4.1)',
-      frameRate: 29.976,
-      bitrate: 1234567
-    }),
-    [
-      { name: 'Stream type', value: 'RTSP (WebSocket)' },
-      { name: 'Resolution', value: '1920x1080' },
-      { name: 'Refreshed', value: 2, unit: 'times' },
-      { name: 'Encoding', value: 'H.264 Main (4.1)' },
-      { name: 'Frame rate', value: 29.98, unit: 'fps' },
-      { name: 'Bitrate', value: 1235, unit: 'kbit/s' },
-      { name: 'Volume', value: 56, unit: '%' }
-    ]
-  );
+test('separates encoded video, playback, receive and audio measurements', () => {
+  const stats = getStreamStats('RTP_H264', 1920, 1080, 2, 0.567, {
+    encoding: 'H.264 (avc1.640033)', frameRate: 29.976, bitrate: 1234567,
+    playbackFrameRate: 29, droppedFrames: 1, droppedFramePercent: 0.0123,
+    receiveRate: 1500000, receivedBytes: 2000000, startupTime: 0.825,
+    uptime: 3661.9, audioEncoding: 'AAC-LC', audioBitrate: 64000, audioMuted: false
+  });
+  const find = name => stats.find(stat => stat.name === name);
+  assert.deepEqual(find('Video bitrate'), { section: 'Stream information', name: 'Video bitrate', value: 1.23, unit: 'Mbit/s' });
+  assert.deepEqual(find('Playback frame rate'), { section: 'Playback', name: 'Playback frame rate', value: 29, unit: 'fps' });
+  assert.deepEqual(find('Receive rate'), { section: 'Transport', name: 'Receive rate', value: 1.5, unit: 'Mbit/s' });
+  assert.equal(find('Received data').value, 2);
+  assert.equal(find('Received data').unit, 'MB');
+  assert.equal(find('Startup time').value, 825);
+  assert.equal(find('Uptime').value, '01:01:01');
+  assert.equal(find('Dropped video frames %').value, 0.01);
+  assert.equal(find('Volume').value, 56);
+  assert.equal(find('Muted').value, 'No');
+  assert.deepEqual(find('Bitrate'), { section: 'Audio', name: 'Bitrate', value: 64, unit: 'kbit/s' });
 });
 
-test('omits unavailable metrics but retains a measured zero', () => {
+test('omits unavailable or invalid measurements but retains measured zeros', () => {
   const stats = getStreamStats('MP4_H264', 1280, 720, 1, 0, {
-    frameRate: NaN,
-    bitrate: 0
+    frameRate: NaN, bitrate: undefined, receiveRate: 0,
+    droppedFrames: 0, receivedBytes: 0
   });
-  assert.deepEqual(stats.slice(3), [
-    { name: 'Bitrate', value: 0, unit: 'kbit/s' },
-    { name: 'Volume', value: 0, unit: '%' }
-  ]);
+  const find = name => stats.find(stat => stat.name === name);
+  assert.equal(find('Stream frame rate'), undefined);
+  assert.equal(find('Video bitrate'), undefined);
+  assert.equal(find('Receive rate').value, 0);
+  assert.equal(find('Received data').value, 0);
+  assert.equal(find('Dropped video frames').value, 0);
+  assert.equal(find('Volume').value, 0);
+  assert.equal(find('Muted'), undefined);
 });

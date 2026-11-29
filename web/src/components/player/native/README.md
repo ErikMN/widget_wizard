@@ -178,7 +178,7 @@ Invalid responses, unsupported media types,
 decoding errors and unrecoverable buffer errors require manual refresh.
 
 MP4 playback remains muted as in the original player. MP4 volume controls
-and additional stream measurements are not yet implemented.
+are not implemented.
 
 See [VAPIX media streaming over HTTP](https://developer.axis.com/vapix/network-video/media-stream-over-http/)
 and [SourceBuffer](https://developer.mozilla.org/en-US/docs/Web/API/SourceBuffer).
@@ -756,19 +756,42 @@ the [Axis WebSocket implementation](https://github.com/AxisCommunications/media-
 
 ## Client stream information
 
-`StreamStats.tsx` owns the panel and samples metrics once per second while
-expanded. `streamStats.ts` formats the available measurements.
-Native RTSP H.264 reports the active SPS codec and measures frame rate
-and elementary video bitrate over at least one second of timed samples
-in `rtsp/h264/h264Metrics.ts`. Count each complete picture once and use
-its NAL bytes and decode duration, excluding network headers, audio
-and MP4 overhead. This follows the media-time measurement in the
-upstream [BoxBuilder](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/helpers/boxbuilder.ts).
-A new decoding run resets the counters and previous rates. Measurements
-do not describe display frame rate or network throughput. The React
-adapter retains only the latest snapshot for the existing panel.
-Other native formats show basic stream information; missing
-measurements are not estimated. AV1 has its own stream type label.
+The panel samples the active request once per second while expanded.
+Unavailable values are omitted. Startup time runs from request activation
+to the first playback report, not necessarily the first displayed video frame.
+Uptime runs from that report. Automatic reconnect attempts are counted
+for the player lifetime, independently of the existing refresh counter.
+
+For video elements, `playbackMetrics.ts` reads browser playback-quality
+counters and the buffered range containing the playhead. Playback frame
+rate is the change in total minus dropped frames over elapsed wall time;
+it is not the encoded frame rate or a direct display refresh measurement.
+The first sample establishes the baseline. The first read after expanding
+an existing panel may span the time since the previous sample. Browser
+support varies.
+
+HTTP MP4 reports codec identifiers from the actual response MIME type
+when supplied, and bytes consumed by the HTTP reader. RTP playback counts
+routed RTP and RTCP bytes, excluding WebSocket and network framing, and
+selected RTP packets. Sequence discontinuities count unexpected sequence
+numbers within a source and track, not missing packets or network loss.
+Receive rate is measured in wall time and can vary with buffer backpressure.
+It is not the encoded video bitrate.
+
+RTP H.264 reports the active SPS profile and level and measures complete
+timed pictures and NAL bytes over at least one second of media time.
+A new decoding run clears the previous rates. AAC reports negotiated codec,
+sample rate and channels, and measures complete audio access units over
+media time. A discontinuity resets audio rates. The mute indicator reads
+the actual media element when audio is selected or advertised.
+RTP JPEG measures complete
+reconstructed image sizes and presentation intervals; its renderer separately
+reports drawn, skipped or undecodable images and the pending queue length.
+HTTP JPEG and MJPEG remain browser-decoded images without frame counters.
+
+See [VideoPlaybackQuality](https://developer.mozilla.org/en-US/docs/Web/API/VideoPlaybackQuality)
+and the upstream [BoxBuilder](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/helpers/boxbuilder.ts)
+for the original media-time measurement.
 
 The panel styling and icon are adapted from
 [media-stream-player v13.3.3](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/player/src/Stats.tsx).
