@@ -31,6 +31,7 @@ export const startH264VideoStream = (
   options?: {
     readonly audio: boolean;
     readonly recording?: boolean;
+    readonly autoRetry?: boolean;
     readonly onRecordingClock?: (clock: RecordingClock) => void;
     readonly onMetrics?: (metrics: H264Metrics) => void;
   }
@@ -358,7 +359,7 @@ export const startH264VideoStream = (
         }
       },
       onEnded: fail
-    });
+    }, { retryUnavailable: options?.autoRetry === true });
   } catch (error) {
     fail(error);
   }

@@ -414,8 +414,16 @@ the advertised session timeout is shorter. Keepalive requests use half
 the timeout, capped at 30 seconds, measured from the previous command's
 send time. If no positive timeout is advertised, use 60 seconds as the
 session timeout. Stop and failure cancel timers, attempt TEARDOWN and
-close the connection. RTSP response errors retain the numeric status so
-the caller can decide whether to retry.
+close the connection. RTSP response errors retain the numeric status.
+When the caller enables automatic retries, a completed 503 response
+may retry the same command with a new CSeq. Follow the upstream
+[retry policy](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/utils/retry.ts):
+at most twenty retries per session with an increasing 100 ms delay.
+The retry window is at most 30 seconds from the original command and
+never extends the remaining negotiated session lifetime. Honor numeric
+Retry-After delays (RFC 2326 section 12.31); unsupported values or delays
+outside the deadline fail without retrying early. Stop cancels delayed
+commands. Other errors and unanswered commands are not retried.
 
 `rtp.ts` extracts media data, sequence numbers and timestamps from RTP
 packets without copying the payload. `rtcp.ts` reads sender reports for
@@ -468,7 +476,8 @@ but releases image resources and cancels scheduled drawing on stop.
 `RtpJpegCanvas.tsx` reports actual dimensions after the first successful
 draw and whenever they change. A goodbye from the active source closes
 the session and lets the renderer finish queued images before notifying
-the existing retry policy. Other session errors require manual refresh.
+the existing retry policy. Only opted-in 503 command failures retry;
+other session errors require manual refresh.
 
 The renderer resets its clock and discards obsolete queued images when
 timestamps move backwards or live images would be scheduled more than

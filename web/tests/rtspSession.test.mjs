@@ -87,7 +87,7 @@ afterEach(() => {
   globalThis.WebSocket = originalWebSocket;
 });
 
-const start = (overrides = {}, offset = 0) => {
+const start = (overrides = {}, offset = 0, retryUnavailable = false) => {
   const reports = [];
   const packets = [];
   const errors = [];
@@ -98,7 +98,7 @@ const start = (overrides = {}, offset = 0) => {
     onPacket: (track, kind, data) => packets.push({ track, kind, data }),
     onEnded: (error) => errors.push(error),
     ...overrides
-  });
+  }, { retryUnavailable });
   stops.push(stop);
   return { socket: sockets.at(-1), reports, packets, errors, stop };
 };
@@ -567,4 +567,138 @@ test('does not deliver media when the PLAY handler stops the session', async () 
   assert.deepEqual(current.packets, []);
   assert.equal(last(current.socket).method, 'TEARDOWN');
   assert.deepEqual(current.errors, []);
+});
+
+test('retries acknowledged 503 commands with new CSeq and unchanged parameters when enabled', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const current = start({}, 7, true);
+  const { socket } = current;
+  await open(socket);
+  const original = last(socket);
+  reply(socket, {}, '', 503);
+  t.mock.timers.tick(99);
+  assert.equal(last(socket), original);
+  t.mock.timers.tick(1);
+  assert.equal(last(socket).method, 'DESCRIBE');
+  assert.equal(last(socket).uri, original.uri);
+  assert.equal(last(socket).headers.get('accept'), 'application/sdp');
+  assert.equal(Number(last(socket).headers.get('cseq')), Number(original.headers.get('cseq')) + 1);
+  describe(socket);
+  const firstSetup = last(socket);
+  reply(socket, { 'Retry-After': '1' }, '', 503);
+  t.mock.timers.tick(999);
+  assert.equal(last(socket), firstSetup);
+  t.mock.timers.tick(1);
+  assert.equal(last(socket).method, 'SETUP');
+  assert.equal(last(socket).uri, firstSetup.uri);
+  assert.equal(last(socket).headers.get('transport'), firstSetup.headers.get('transport'));
+  setup(socket);
+  assert.equal(last(socket).headers.get('range'), 'npt=7-');
+  reply(socket, {}, '', 503);
+  socket.message(packet(0, 1));
+  t.mock.timers.tick(300);
+  assert.equal(last(socket).method, 'PLAY');
+  assert.equal(last(socket).headers.get('range'), 'npt=7-');
+  assert.equal(last(socket).headers.get('session'), 'session');
+  reply(socket);
+  assert.equal(current.reports.length, 2);
+  assert.deepEqual(current.packets, []);
+  assert.deepEqual(current.errors, []);
+});
+
+test('does not retry without opt-in or on unrelated response errors', async () => {
+  for (const [enabled, status] of [[false, 503], [true, 401], [true, 454]]) {
+    const current = start({}, 0, enabled);
+    await open(current.socket);
+    reply(current.socket, {}, '', status);
+    assert.equal(current.errors[0].status, status);
+    assert.equal(current.socket.sent.length, 2);
+    assert.equal(current.socket.closeCount, 1);
+  }
+});
+
+test('cancels a scheduled retry when the request stops', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const current = start({}, 0, true);
+  await open(current.socket);
+  describe(current.socket);
+  setup(current.socket);
+  reply(current.socket, {}, '', 503);
+  current.stop();
+  t.mock.timers.tick(60000);
+  assert.equal(last(current.socket).method, 'TEARDOWN');
+  assert.equal(current.socket.sent.length, 5);
+  assert.deepEqual(current.errors, []);
+});
+
+test('bounds the number of unavailable responses and preserves the final status', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const current = start({}, 0, true);
+  await open(current.socket);
+  for (let i = 1; i <= 20; i++) {
+    reply(current.socket, {}, '', 503);
+    t.mock.timers.tick(i * 100);
+    assert.equal(last(current.socket).method, 'DESCRIBE');
+    assert.deepEqual(current.errors, []);
+  }
+  reply(current.socket, {}, '', 503);
+  assert.equal(current.errors[0].status, 503);
+  assert.equal(current.socket.sent.length, 22);
+  assert.equal(current.socket.closeCount, 1);
+});
+
+test('does not retry beyond the remaining session lifetime or ignore Retry-After', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  for (const retryAfter of ['2', 'Wed, 21 Oct 2015 07:28:00 GMT']) {
+    const current = start({}, 0, true);
+    await open(current.socket);
+    describe(current.socket);
+    setup(current.socket, '0-1', 'session;timeout=2');
+    t.mock.timers.tick(500);
+    reply(current.socket, { 'Retry-After': retryAfter }, '', 503);
+    assert.equal(current.errors[0].status, 503);
+    assert.equal(last(current.socket).method, 'TEARDOWN');
+  }
+});
+
+test('retries a keepalive without interrupting media delivery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const current = start({}, 0, true);
+  const { socket } = current;
+  await play(socket, 'session;timeout=4');
+  t.mock.timers.tick(2000);
+  const previous = last(socket);
+  reply(socket, {}, '', 503);
+  socket.message(packet(0, 7));
+  assert.equal(current.packets[0].data[0], 7);
+  t.mock.timers.tick(100);
+  assert.equal(last(socket).method, 'OPTIONS');
+  assert.equal(last(socket).headers.get('session'), 'session');
+  assert.equal(Number(last(socket).headers.get('cseq')), Number(previous.headers.get('cseq')) + 1);
+  reply(socket);
+  t.mock.timers.tick(1999);
+  assert.equal(socket.sent.length, 6);
+  t.mock.timers.tick(1);
+  assert.equal(socket.sent.length, 7);
+  assert.deepEqual(current.errors, []);
+});
+
+test('bounds the response wait after a retry by the original command window', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const current = start({}, 0, true);
+  await open(current.socket);
+  reply(current.socket, { 'Retry-After': '29' }, '', 503);
+  t.mock.timers.tick(29000);
+  assert.equal(last(current.socket).method, 'DESCRIBE');
+  t.mock.timers.tick(999);
+  assert.deepEqual(current.errors, []);
+  t.mock.timers.tick(1);
+  assert.match(current.errors[0].message, /DESCRIBE timed out/);
+  assert.equal(current.socket.closeCount, 1);
 });

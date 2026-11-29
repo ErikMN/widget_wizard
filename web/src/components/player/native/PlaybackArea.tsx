@@ -93,6 +93,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
           key={urls ? JSON.stringify(request) : format}
           ref={ref as React.Ref<HTMLCanvasElement>}
           urls={urls?.transport === 'rtsp' ? urls : undefined}
+          autoRetry={autoRetry}
           offset={offset}
           onPlaying={onPlaying}
           onEnded={onEnded}
@@ -122,6 +123,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
           urls={urls?.transport === 'rtsp' ? urls : undefined}
           audio={audio}
           recording={parameters.recordingid !== undefined}
+          autoRetry={autoRetry}
           offset={offset}
           onPlaying={onPlaying}
           onEnded={onEnded}
