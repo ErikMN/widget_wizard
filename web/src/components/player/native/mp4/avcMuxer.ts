@@ -20,7 +20,9 @@ export interface Mp4Segment {
   readonly mime: string;
   readonly initialization: boolean;
   readonly bytes: Uint8Array<ArrayBuffer>;
-  /* Media time in seconds, only present for random access pictures. */
+  /* Track routing is explicit for separate-track output. */
+  readonly track?: 'video' | 'audio';
+  /* Media time in seconds of a random access sample. */
   readonly randomAccessTime?: number;
   readonly startsRun?: boolean;
 }
@@ -78,10 +80,11 @@ export const createAvcMuxer = (audio?: {
     const bytes = createAvcMediaSegment(sample, sequence, nextOrigin);
     const output: Mp4Segment[] = [];
     if (initialization) {
-      output.push({ ...initialization, initialization: true });
+      output.push({ ...initialization, initialization: true,
+        ...(separateTracks ? { track: 'video' as const } : {}) });
     }
     if (audioInitialization) {
-      output.push({ ...audioInitialization, initialization: true });
+      output.push({ ...audioInitialization, initialization: true, track: 'audio' });
     }
     output.push({
       mime: nextMime,
@@ -89,7 +92,8 @@ export const createAvcMuxer = (audio?: {
       bytes,
       randomAccessTime: sample.unit.isIdr
         ? (sample.presentationTimestamp - nextOrigin) / H264_CLOCK_RATE : undefined,
-      startsRun: sample.startsRun
+      startsRun: sample.startsRun,
+      ...(separateTracks ? { track: 'video' as const } : {})
     });
 
     /* Update state only after all segments were constructed successfully. */
@@ -119,9 +123,15 @@ export const createAvcMuxer = (audio?: {
       throw new Error('MP4 AAC sample exceeds media timeline bounds');
     }
     const bytes = createAacMediaSegment(sample.unit, sequence, decodeTime);
+    const segment: Mp4Segment = { mime: audioMime ?? mime, initialization: false, bytes };
+    const output: Mp4Segment = separateTracks ? {
+      ...segment, track: 'audio',
+      randomAccessTime: Number(decodeTime) / audioFormat.sampleRate,
+      startsRun: audioDecodeEnd === undefined || sample.unit.discontinuity
+    } : segment;
     audioDecodeEnd = timestamp + duration;
     sequence++;
-    return [{ mime: audioMime ?? mime, initialization: false, bytes }];
+    return [output];
   };
 
   return { push, pushAudio, readOrigin: () => origin };
