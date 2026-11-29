@@ -115,6 +115,27 @@ export const createAvSync = (format: AacFormat) => {
     return output;
   };
 
+  /* Bind on the first selected RTP packet, before timed samples arrive.
+   * This prevents unrelated reports from replacing a matching candidate
+   * while the depacketizer or video timeline is still buffering.
+   */
+  const bindSource = (track: PendingSample['track'], ssrc: number) => {
+    checkOpen();
+    try {
+      const clock = track === 'video' ? videoClock : audioClock;
+      clock.bindSource(ssrc);
+    } catch (error) {
+      close();
+      throw error;
+    }
+  };
+
+  const hasAnchor = (track: PendingSample['track']): boolean => {
+    checkOpen();
+    const clock = track === 'video' ? videoClock : audioClock;
+    return clock.getAnchor() !== undefined;
+  };
+
   const push = (entry: PendingSample): Mp4Segment[] => {
     checkOpen();
     try {
@@ -196,5 +217,5 @@ export const createAvSync = (format: AacFormat) => {
     }
   };
 
-  return { pushVideo, pushAudio, pushReport, finish, close };
+  return { bindSource, hasAnchor, pushVideo, pushAudio, pushReport, finish, close };
 };
