@@ -28,9 +28,17 @@ RTSP H.264 still uses the Axis playback area by default.
 For physical-device testing, run `VITE_NATIVE_RTP_H264=1 yarn start`
 from the configured web development environment, or use
 `VITE_NATIVE_RTP_H264=1 yarn build` for a test deployment.
-Select RTP H.264 in the player. This opt-in uses native video only;
-audio, recording controls and metrics are not yet implemented.
-Unset the variable for normal playback and release builds.
+Select RTP H.264 in the player. For AAC audio testing, also set
+`VITE_NATIVE_RTP_H264_AUDIO=1` and configure the device to stream
+supported AAC audio. Native H.264
+requests explicitly set `audio=1` or `audio=0` unless the caller
+already supplied an audio parameter. This avoids depending on the
+device default. Explicit `audio=1` also selects audio without the
+second flag; `audio=0` keeps video-only playback.
+The existing volume slider becomes available when playback starts.
+Each new stream starts muted to allow autoplay. Recording controls
+and metrics remain separate work. Unset both variables for normal
+playback and release builds.
 `legacyPlaybackProperties.ts` adapts its reports to the player's own
 `PlaybackProperties` type. The rest of the player does not access the
 Axis pipelines.
@@ -308,11 +316,18 @@ are used without inventing a final interval. The session and sink
 finish normally only after both selected sources have ended. Missing
 reports or a stalled remaining track fail rather than silently dropping
 audio.
-The React caller does not enable audio yet.
 `RtpH264Video.tsx` owns the video element and reports intrinsic
-dimensions on playback and resize. The legacy route remains active
-until audio, recording controls, statistics and interoperability
-have been addressed.
+dimensions on playback and resize. When audio is requested it also
+reports the current effective volume, initially zero, for the existing
+controls. Playback listeners are removed when the stream ends or the
+request is replaced. The VAPIX audio request is set by `PlaybackArea.tsx`;
+see [VAPIX video streaming](https://developer.axis.com/vapix/network-video/video-streaming/).
+The VAPIX DESCRIBE example omits the mandatory `streamtype` parameter
+(see [RFC 3640 section 4.1](https://www.rfc-editor.org/rfc/rfc3640.html#section-4.1)),
+whereas the multicast examples include it. The strict AAC parser
+rejects descriptions without this parameter.
+The legacy route remains active by default until recording controls,
+statistics and interoperability have been addressed.
 
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
