@@ -1,15 +1,9 @@
-import React, { forwardRef, useCallback } from 'react';
-import {
-  PlaybackArea as LegacyPlaybackArea,
-  Format,
-  type VideoProperties
-} from 'media-stream-player';
+import React, { forwardRef } from 'react';
 import { HttpImage } from './HttpImage';
 import { HttpMp4Video } from './HttpMp4Video';
 import { RtpJpegCanvas } from './RtpJpegCanvas';
 import { RtpH264Video } from './RtpH264Video';
 import { getStreamUrls } from './streamUrls';
-import { adaptLegacyPlaybackProperties } from './legacyPlaybackProperties';
 import type {
   PlaybackProperties,
   PlaybackRequest,
@@ -27,11 +21,6 @@ interface PlaybackAreaProps {
 export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
   ({ request, onPlaying, onEnded, autoRetry }, ref) => {
     const { play, host, format, parameters, refresh, offset, secure } = request;
-    const onLegacyPlaying = useCallback(
-      (properties: VideoProperties) =>
-        onPlaying(adaptLegacyPlaybackProperties(properties)),
-      [onPlaying]
-    );
 
     if (format === 'JPEG' || format === 'MJPEG') {
       const src = play
@@ -101,50 +90,28 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       );
     }
 
-    if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 !== '0') {
-      const audio = parameters.audio === '1' ||
-        (parameters.audio === undefined && import.meta.env.VITE_NATIVE_RTP_H264_AUDIO !== '0');
-      const streamParameters = { ...parameters, audio: parameters.audio ?? (audio ? '1' : '0') };
-      const urls = play
-        ? getStreamUrls(
-            host,
-            secure ?? (window.location.protocol === 'https:'),
-            format,
-            streamParameters,
-            refresh
-          )
-        : undefined;
+    const streamParameters = { ...parameters, audio: parameters.audio ?? '1' };
+    const urls = play
+      ? getStreamUrls(
+          host,
+          secure ?? (window.location.protocol === 'https:'),
+          format,
+          streamParameters,
+          refresh
+        )
+      : undefined;
 
-      return (
-        <RtpH264Video
-          key={urls ? JSON.stringify(request) : format}
-          ref={ref as React.Ref<HTMLVideoElement>}
-          urls={urls?.transport === 'rtsp' ? urls : undefined}
-          audio={audio}
-          recording={parameters.recordingid !== undefined}
-          autoRetry={autoRetry}
-          offset={offset}
-          onPlaying={onPlaying}
-          onEnded={onEnded}
-        />
-      );
-    }
-
-    /* Retain upstream playback for comparison until device acceptance is complete. */
     return (
-      <LegacyPlaybackArea
-        key={play && host ? JSON.stringify(request) : undefined}
-        forwardedRef={ref}
-        refresh={refresh}
-        play={play}
-        offset={offset}
-        host={host}
-        format={Format[format]}
-        parameters={parameters}
-        onPlaying={onLegacyPlaying}
-        onEnded={onEnded}
-        secure={secure}
+      <RtpH264Video
+        key={urls ? JSON.stringify(request) : format}
+        ref={ref as React.Ref<HTMLVideoElement>}
+        urls={urls?.transport === 'rtsp' ? urls : undefined}
+        audio={streamParameters.audio === '1'}
+        recording={parameters.recordingid !== undefined}
         autoRetry={autoRetry}
+        offset={offset}
+        onPlaying={onPlaying}
+        onEnded={onEnded}
       />
     );
   }

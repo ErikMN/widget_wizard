@@ -237,18 +237,16 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       : undefined;
 
   const isHttpMp4 = format === 'MP4_H264' || format === 'MP4_AV1';
-  /* HTTP MP4 playback has no recording range or seek support. */
-  const totalDuration = isHttpMp4
+  /* Only a mapped RTSP recording timeline supports seeking. */
+  const timeline = videoProperties?.timeline;
+  const isRecording = format === 'RTP_H264' && timeline?.start !== undefined;
+  const totalDuration = isHttpMp4 || (timeline && !isRecording)
     ? Infinity
-    : videoProperties?.timeline
-      ? duration ?? videoProperties.timeline.end ?? Infinity
+    : timeline
+      ? duration ?? timeline.end ?? Infinity
       : format !== 'JPEG' && (duration === undefined || duration === 0)
         ? Infinity
         : duration;
-
-  const __mediaTimeline = useRef({
-    startDateTime: startTime ? DateTime.fromISO(startTime) : undefined
-  });
 
   /**
    * Progress includes the part of the recording before the playback range.
@@ -316,8 +314,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (format !== 'RTP_H264' || !videoProperties?.timeline ||
-          totalDuration === undefined ||
+      if (!isRecording || totalDuration === undefined ||
           !Number.isFinite(totalDuration) || totalDuration <= 0) {
         return;
       }
@@ -330,20 +327,17 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
       onSeek(fraction * totalDuration);
     },
-    [format, totalDuration, onSeek, videoProperties]
+    [isRecording, totalDuration, onSeek]
   );
 
   const [timestamp, setTimestamp] = useState({ left: 0, label: '' });
   const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (startTime) {
-      __mediaTimeline.current.startDateTime = DateTime.fromISO(startTime);
-    }
     const el = barRef.current;
-    if (!el || format !== 'RTP_H264' || !videoProperties?.timeline ||
-        totalDuration === undefined ||
+    if (!el || !isRecording || totalDuration === undefined ||
         !Number.isFinite(totalDuration) || totalDuration <= 0) return;
+    const startDateTime = startTime ? DateTime.fromISO(startTime) : undefined;
 
     const showTimestamp = (e: PointerEvent) => {
       const { left, width } = el.getBoundingClientRect();
@@ -353,8 +347,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
       setTimestamp({
         left: offset,
-        label: __mediaTimeline.current.startDateTime
-          ? __mediaTimeline.current.startDateTime
+        label: startDateTime?.isValid
+          ? startDateTime
               .plus(offsetMillis)
               .toLocaleString(DateTime.DATETIME_FULL_WITH_SECONDS)
           : Duration.fromMillis(offsetMillis).toFormat('h:mm:ss')
@@ -373,7 +367,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       el.removeEventListener('pointerover', start);
       stop();
     };
-  }, [format, startTime, totalDuration, videoProperties]);
+  }, [isRecording, startTime, totalDuration, videoProperties]);
 
   const hasRequest = !!src;
   const isPlaying = videoProperties !== undefined;
