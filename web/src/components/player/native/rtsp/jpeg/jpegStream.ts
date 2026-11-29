@@ -7,6 +7,7 @@
 import type { PlaybackProperties } from '../../types';
 import { StreamInterruptedError } from '../../streamError';
 import { parseRtpPacket } from '../rtp';
+import { createRtpMetrics } from '../rtpMetrics';
 import { parseRtcpPackets } from '../rtcp';
 import { startRtspSession } from '../rtspSession';
 import type { SdpPayload } from '../sdp';
@@ -26,6 +27,8 @@ export const startJpegStream = (
   autoRetry = false
 ): (() => void) => {
   let stopped = false;
+  const transport = createRtpMetrics();
+  const readMetrics = () => stopped ? {} : transport.read();
   /* VAPIX identifies recording playback with the recordingid parameter. */
   const live = !new URL(urls.url).searchParams.has('recordingid');
   let width = 0;
@@ -64,7 +67,7 @@ export const startJpegStream = (
     if (!stopped && (width !== nextWidth || height !== nextHeight)) {
       width = nextWidth;
       height = nextHeight;
-      onPlaying({ el: canvas, width, height });
+      onPlaying({ el: canvas, width, height, readMetrics });
     }
   };
 
@@ -102,11 +105,13 @@ export const startJpegStream = (
       if (stopped || !assemble || !renderer) {
         return;
       }
+      transport.addBytes(data.byteLength);
       if (kind === 'rtp') {
         const packet = parseRtpPacket(data);
         if (packet.payloadType !== payload?.payloadType) {
           return;
         }
+        transport.packet('video', packet);
         source = packet.ssrc;
         const frame = assemble(packet);
         if (frame) {
