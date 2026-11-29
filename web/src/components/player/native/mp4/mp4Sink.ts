@@ -9,8 +9,8 @@
 import type { Mp4Segment } from './avcMuxer';
 import { H264_CLOCK_RATE } from '../rtsp/h264/h264Timing';
 
-const MAX_PENDING_BYTES = 64 * 1024 * 1024;
-const MAX_PENDING_SEGMENTS = 512;
+import { MAX_PENDING_BYTES, MAX_PENDING_SEGMENTS } from './mp4QueueLimits';
+
 const BUFFER_BEHIND = 10;
 const BUFFER_AHEAD = 10;
 const QUOTA_BUFFER_BEHIND = 5;
