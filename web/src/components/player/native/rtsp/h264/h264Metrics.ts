@@ -9,7 +9,15 @@ export interface H264Metrics {
   readonly encoding?: string;
   readonly frameRate?: number;
   readonly bitrate?: number;
+  readonly videoProfile?: string;
+  readonly videoLevel?: string;
 }
+
+/* Report the profile signalled by the active SPS, not the requested profile. */
+const profiles: Record<number, string> = {
+  66: 'Baseline', 77: 'Main', 88: 'Extended', 100: 'High',
+  110: 'High 10', 122: 'High 4:2:2', 244: 'High 4:4:4 Predictive'
+};
 
 /* Retain counters only. Do not mix measurements across decoding runs. */
 export const createH264Metrics = () => {
@@ -24,7 +32,16 @@ export const createH264Metrics = () => {
       ticks = 0;
       bytes = 0;
       pictures = 0;
-      metrics = { encoding: `H.264 (${sample.unit.configuration.sps.info.codec})` };
+      const { codec, profileIdc, profileCompatibility, levelIdc } =
+        sample.unit.configuration.sps.info;
+      const level1b = levelIdc === 9 ||
+        (levelIdc === 11 && [66, 77, 88].includes(profileIdc) &&
+          (profileCompatibility & 0x10) !== 0);
+      metrics = {
+        encoding: `H.264 (${codec})`,
+        videoProfile: profiles[profileIdc] ?? `Profile ${profileIdc}`,
+        videoLevel: level1b ? '1b' : (levelIdc / 10).toFixed(1)
+      };
       changed = true;
     }
 

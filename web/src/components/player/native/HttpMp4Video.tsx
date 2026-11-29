@@ -29,7 +29,10 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
       const receive = createReceiveMetrics();
       let codecs: StreamMetrics = {};
       let active = true;
-      const readMetrics = () => active ? { ...codecs, ...receive.read() } : {};
+      const readMetrics = () => active ? {
+        ...codecs, ...receive.read(),
+        ...(codecs.audioEncoding ? { audioMuted: video.muted } : {})
+      } : {};
       let playing = false;
       let width = 0;
       let height = 0;
