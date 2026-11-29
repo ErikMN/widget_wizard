@@ -14,6 +14,7 @@ import {
   type RtspResponse
 } from './rtspMessage';
 import { connectRtspWebSocket, type RtspConnection } from './rtspWebSocket';
+import { StreamInterruptedError } from '../streamError';
 import { parseSdpDescription, type SdpDescription, type SdpTrack } from './sdp';
 
 /* Command and session timeouts are in milliseconds and seconds respectively. */
@@ -232,7 +233,7 @@ export const startRtspSession = (
     /* A retry must also fit the remaining session and retry deadline. */
     lastCommandSentAt = now;
     commandTimer = setTimeout(
-      () => fail(new Error(`RTSP ${method} timed out`)),
+      () => fail(new StreamInterruptedError(`RTSP ${method} timed out`)),
       remaining
     );
     connection.send(request);

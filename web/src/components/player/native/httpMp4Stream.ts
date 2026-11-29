@@ -11,6 +11,7 @@
 const BUFFER_BEHIND = 10;
 const BUFFER_AHEAD = 10;
 const QUOTA_BUFFER_BEHIND = 5;
+const PROGRESS_TIMEOUT = 30000;
 
 const waitForEvent = (
   target: EventTarget,
@@ -74,6 +75,9 @@ export const startHttpMp4Stream = (
   const { signal } = controller;
   let mediaSource: MediaSource | undefined;
   let objectUrl: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastTime = video.currentTime;
+  let completed = false;
 
   const revokeUrl = () => {
     if (objectUrl !== undefined) {
@@ -86,7 +90,9 @@ export const startHttpMp4Stream = (
     if (signal.aborted) {
       return;
     }
+    clearTimeout(timer);
     controller.abort();
+    video.removeEventListener('timeupdate', progress);
     video.removeEventListener('error', onVideoError);
     mediaSource?.removeEventListener('sourceclose', onSourceClose);
     video.pause();
@@ -96,7 +102,7 @@ export const startHttpMp4Stream = (
   };
 
   const fail = (error: unknown, retry = false) => {
-    if (!signal.aborted) {
+    if (!signal.aborted && !completed) {
       console.error('HTTP MP4 playback failed:', error);
       stop();
       onEnded(retry);
@@ -104,13 +110,33 @@ export const startHttpMp4Stream = (
   };
   const onVideoError = () => fail(video.error);
   const onSourceClose = () => fail(new Error('MediaSource closed'));
+  const armDeadline = () => {
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => fail(new Error('HTTP MP4 playback did not advance'), true),
+      PROGRESS_TIMEOUT
+    );
+  };
+  const progress = () => {
+    if (!completed && video.currentTime > lastTime) {
+      lastTime = video.currentTime;
+      armDeadline();
+    }
+  };
   video.addEventListener('error', onVideoError);
+  video.addEventListener('timeupdate', progress);
 
   const run = async () => {
     if (typeof MediaSource === 'undefined') {
       throw new Error('MediaSource is unavailable');
     }
-    const response = await fetch(src, { credentials: 'include', signal });
+    let response: Response;
+    try {
+      response = await fetch(src, { credentials: 'include', signal });
+    } catch (error) {
+      fail(error, true);
+      return;
+    }
     signal.throwIfAborted();
     if (!response.ok || !response.body) {
       throw new Error(`HTTP MP4 request failed (${response.status})`);
@@ -169,6 +195,9 @@ export const startHttpMp4Stream = (
         signal.throwIfAborted();
         if (chunk.done) {
           source.endOfStream();
+          completed = true;
+          clearTimeout(timer);
+          video.removeEventListener('timeupdate', progress);
           onEnded(true);
           return;
         }
@@ -204,6 +233,7 @@ export const startHttpMp4Stream = (
     }
   };
 
+  armDeadline();
   run().catch(fail);
   return stop;
 };

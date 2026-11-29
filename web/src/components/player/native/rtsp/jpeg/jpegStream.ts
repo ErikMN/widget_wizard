@@ -5,6 +5,7 @@
  * and presentation. Report playback only after an image has been drawn.
  */
 import type { PlaybackProperties } from '../../types';
+import { StreamInterruptedError } from '../../streamError';
 import { parseRtpPacket } from '../rtp';
 import { parseRtcpPackets } from '../rtcp';
 import { startRtspSession } from '../rtspSession';
@@ -25,6 +26,8 @@ export const startJpegStream = (
   autoRetry = false
 ): (() => void) => {
   let stopped = false;
+  /* VAPIX identifies recording playback with the recordingid parameter. */
+  const live = !new URL(urls.url).searchParams.has('recordingid');
   let width = 0;
   let height = 0;
   let source: number | undefined;
@@ -54,7 +57,7 @@ export const startJpegStream = (
   const fail = (error: unknown) => {
     if (!stopped) {
       console.error('RTP JPEG playback failed:', error);
-      end(false);
+      end(live && autoRetry && error instanceof StreamInterruptedError);
     }
   };
   const report = (nextWidth: number, nextHeight: number) => {
@@ -86,8 +89,6 @@ export const startJpegStream = (
         throw new Error('Missing RTP JPEG payload description');
       }
       assemble = createJpegFrameAssembler(payload);
-      /* VAPIX identifies recording playback with the recordingid parameter. */
-      const live = !new URL(urls.url).searchParams.has('recordingid');
       renderer = createJpegCanvasRenderer(
         canvas,
         payload.clockRate,
@@ -121,7 +122,7 @@ export const startJpegStream = (
             stopSession?.();
             stopSession = undefined;
             assemble = undefined;
-            renderer.finish(() => end(true));
+            renderer.finish(() => end(live));
             break;
           }
         }
