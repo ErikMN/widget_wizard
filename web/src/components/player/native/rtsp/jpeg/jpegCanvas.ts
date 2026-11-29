@@ -57,10 +57,14 @@ export const createJpegCanvasRenderer = (
   let onFinished: (() => void) | undefined;
   const queue: ScheduledFrame[] = [];
   let queuedBytes = 0;
+  let presentedFrames = 0;
+  let discardedFrames = 0;
+  let previousSample: { time: number; frames: number } | undefined;
 
   const clearQueue = () => {
     clearTimeout(timer);
     timer = undefined;
+    discardedFrames += queue.length;
     queue.length = 0;
     queuedBytes = 0;
   };
@@ -99,6 +103,7 @@ export const createJpegCanvasRenderer = (
   };
 
   const reportDraw = (width: number, height: number) => {
+    presentedFrames++;
     if (live) {
       watchProgress();
     }
@@ -215,9 +220,11 @@ export const createJpegCanvasRenderer = (
     }
     let entry = takeFrame();
     while (queue.length && queue[0].time <= now) {
+      discardedFrames++;
       entry = takeFrame();
     }
     decoding = true;
+    const framesBeforeDraw = presentedFrames;
     /* Recordings may contain long gaps, but an individual decode must finish. */
     if (!live) {
       watchProgress();
@@ -225,6 +232,9 @@ export const createJpegCanvasRenderer = (
     draw(entry)
       .catch(fail)
       .finally(() => {
+        if (!stopped && presentedFrames === framesBeforeDraw) {
+          discardedFrames++;
+        }
         decoding = false;
         if (!live) {
           clearTimeout(progressTimer);
@@ -264,9 +274,11 @@ export const createJpegCanvasRenderer = (
     /* Keep only the newest image already due while a decode is pending. */
     while (queue.length > 1 && queue[1].time <= now) {
       takeFrame();
+      discardedFrames++;
     }
     if (queue.length && presentationTime <= now) {
       takeFrame();
+      discardedFrames++;
     }
     if (
       queue.length >= MAX_QUEUED_FRAMES ||
@@ -288,5 +300,14 @@ export const createJpegCanvasRenderer = (
     }
   };
 
-  return { start, push, stop, finish };
+  const readMetrics = () => {
+    const time = performance.now();
+    const playbackFrameRate = previousSample && time > previousSample.time
+      ? (presentedFrames - previousSample.frames) * 1000 / (time - previousSample.time)
+      : undefined;
+    previousSample = { time, frames: presentedFrames };
+    return { presentedFrames, discardedFrames, queuedFrames: queue.length, playbackFrameRate };
+  };
+
+  return { start, push, stop, finish, readMetrics };
 };

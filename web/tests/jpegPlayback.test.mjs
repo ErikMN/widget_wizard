@@ -160,6 +160,10 @@ test('decodes one image at a time and skips older due images', async (t) => {
   assert.equal(decodes.length, 3);
   await resolveDecode(2);
   assert.equal(drawings.length, 3);
+  const metrics = renderer.readMetrics();
+  assert.equal(metrics.presentedFrames, 3);
+  assert.equal(metrics.discardedFrames, 2);
+  assert.equal(metrics.queuedFrames, 0);
 });
 
 test('finishes queued images before notifying the end of a finite stream', async (t) => {
@@ -227,6 +231,7 @@ test('a rejected JPEG decode does not prevent the next image from drawing', asyn
   await resolveDecode(1);
   assert.equal(drawings.length, 1);
   assert.deepEqual(errors, []);
+  assert.equal(renderer.readMetrics().discardedFrames, 1);
 });
 
 test('a drawing failure releases the bitmap and reports one terminal error', async (t) => {
@@ -416,7 +421,12 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   await resolveDecode(0);
   assert.deepEqual(current.reports, [{ el: current.canvas, width: 32, height: 16,
     readMetrics: current.reports[0].readMetrics }]);
-  assert.ok(current.reports[0].readMetrics().rtpPackets > 0);
+  const metrics = current.reports[0].readMetrics();
+  assert.ok(metrics.rtpPackets > 0);
+  assert.equal(metrics.encoding, 'JPEG');
+  assert.equal(metrics.presentedFrames, 1);
+  assert.equal(metrics.discardedFrames, 0);
+  assert.equal(metrics.queuedFrames, 0);
   current.socket.message(jpegPacket(900, 2));
   t.mock.timers.tick(10);
   await resolveDecode(1);
@@ -428,6 +438,7 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   assert.equal(current.reports[1].width, 640);
   assert.equal(current.reports[1].height, 480);
   current.stop();
+  assert.deepEqual(current.reports[0].readMetrics(), {});
   assert.equal(last(current.socket).method, 'TEARDOWN');
   assert.equal(current.socket.closeCount, 1);
   assert.deepEqual(current.ended, []);
