@@ -10,7 +10,7 @@ import { createAvcMuxer, type Mp4Segment } from '../../mp4/avcMuxer';
 import { createAacDepacketizer } from '../aac/aacDepacketizer';
 import { parseAacFormat, type AacFormat } from '../aac/aacFormat';
 import { createAacTrackTimeline } from '../aac/aacTrackTiming';
-import { createAvSync } from '../avSync';
+import { AvSyncStartupLimitError, createAvSync } from '../avSync';
 import { createMp4Sink } from '../../mp4/mp4Sink';
 import { parseRtpPacket } from '../rtp';
 import { parseRtcpPackets } from '../rtcp';
@@ -23,20 +23,23 @@ import { createH264TrackTimeline, H264TimingError, type H264TrackSample } from '
 import { H264_CLOCK_RATE } from './h264Timing';
 import { createH264Metrics, type H264Metrics } from './h264Metrics';
 
-export const startH264VideoStream = (
+interface H264StreamOptions {
+  readonly audio: boolean;
+  readonly recording?: boolean;
+  readonly autoRetry?: boolean;
+  /* Report the negotiated audio availability before PLAY. */
+  readonly onAudioSelected?: (selected: boolean) => void;
+  readonly onRecordingClock?: (clock: RecordingClock) => void;
+  readonly onMetrics?: (metrics: H264Metrics) => void;
+}
+
+const startH264Attempt = (
   video: HTMLVideoElement,
   urls: { readonly url: string; readonly websocketUrl: string; readonly tokenUrl: string },
   offset: number,
   onEnded: (retry: boolean) => void,
-  options?: {
-    readonly audio: boolean;
-    readonly recording?: boolean;
-    readonly autoRetry?: boolean;
-    /* Report the negotiated audio availability before PLAY. */
-    readonly onAudioSelected?: (selected: boolean) => void;
-    readonly onRecordingClock?: (clock: RecordingClock) => void;
-    readonly onMetrics?: (metrics: H264Metrics) => void;
-  }
+  options?: H264StreamOptions,
+  onAudioStartupFailed?: () => void
 ): (() => void) => {
   const timeline = createH264TrackTimeline();
   const muxer = createAvcMuxer();
@@ -60,6 +63,8 @@ export const startH264VideoStream = (
   let stopped = false;
   let finishing = false;
   let waitingForIdr = false;
+  let hasVideoSample = false;
+  let emittedMedia = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stop = () => {
@@ -91,8 +96,21 @@ export const startH264VideoStream = (
     }
   };
 
+  const recoverAudioStartup = (): boolean => {
+    if (!stopped && onAudioStartupFailed && sync && hasVideoSample && !emittedMedia) {
+      console.warn('AAC synchronization did not start; retrying without audio');
+      stop();
+      onAudioStartupFailed();
+      return true;
+    }
+    return false;
+  };
+
   const fail = (error: unknown) => {
     if (!stopped) {
+      if (error instanceof AvSyncStartupLimitError && recoverAudioStartup()) {
+        return;
+      }
       console.error('RTP H.264 playback failed:', error);
       end(false);
     }
@@ -101,7 +119,11 @@ export const startH264VideoStream = (
   let lastTime = video.currentTime;
   const armDeadline = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => fail(new Error('RTP H.264 playback did not advance')), 30000);
+    timer = setTimeout(() => {
+      if (!recoverAudioStartup()) {
+        fail(new Error('RTP H.264 playback did not advance'));
+      }
+    }, 30000);
   };
   const progress = () => {
     if (video.currentTime > lastTime) {
@@ -114,6 +136,7 @@ export const startH264VideoStream = (
     if (stopped || !segments.length) {
       return;
     }
+    emittedMedia = true;
     /* Both muxer modes emit the first IDR before other media.
      * In synchronized mode this can happen during an audio packet
      * or sender report, after the first video sample was retained.
@@ -146,6 +169,7 @@ export const startH264VideoStream = (
       if (recordingAnchor && firstPictureTimestamp === undefined) {
         firstPictureTimestamp = sample.unit.timestamp;
       }
+      hasVideoSample = true;
       appendSegments(sync ? sync.pushVideo(sample) : muxer.push(sample));
       if (!stopped && metrics) {
         const update = metrics.push(sample);
@@ -251,6 +275,9 @@ export const startH264VideoStream = (
     audioTimeline?.close();
     audioTimeline = undefined;
     if (sync && !sync.hasAnchor('audio')) {
+      if (recoverAudioStartup()) {
+        return;
+      }
       throw new Error('RTP AAC source ended before synchronization anchor was available');
     }
     finishTracks();
@@ -373,4 +400,25 @@ export const startH264VideoStream = (
     fail(error);
   }
   return stop;
+};
+
+/* A live stream may retry once without optional audio before emitting media.
+ * Use a new session and sink, never change the selected tracks midstream.
+ */
+export const startH264VideoStream = (
+  video: HTMLVideoElement,
+  urls: { readonly url: string; readonly websocketUrl: string; readonly tokenUrl: string },
+  offset: number,
+  onEnded: (retry: boolean) => void,
+  options?: H264StreamOptions
+): (() => void) => {
+  let stop = startH264Attempt(video, urls, offset, onEnded, options,
+    options?.audio && !options.recording ? () => {
+      const url = new URL(urls.url);
+      url.searchParams.set('audio', '0');
+      stop = startH264Attempt(video, { ...urls, url: url.href }, offset, onEnded, {
+        ...options, audio: false
+      });
+    } : undefined);
+  return () => stop();
 };

@@ -28,13 +28,14 @@ RTSP H.264 still uses the Axis playback area by default.
 For physical-device testing, run `VITE_NATIVE_RTP_H264=1 yarn start`
 from the configured web development environment, or use
 `VITE_NATIVE_RTP_H264=1 yarn build` for a test deployment.
-Select RTP H.264 in the player. For AAC audio testing, also set
-`VITE_NATIVE_RTP_H264_AUDIO=1` and configure the device to stream
-supported AAC audio. Native H.264
-requests explicitly set `audio=1` or `audio=0` unless the caller
-already supplied an audio parameter. This avoids depending on the
-device default. Explicit `audio=1` also selects audio without the
-second flag; `audio=0` keeps video-only playback.
+Select RTP H.264 in the player. Native H.264 requests audio by default.
+Set `VITE_NATIVE_RTP_H264_AUDIO=0` to test video-only playback.
+An explicit VAPIX audio parameter takes precedence over this flag.
+If no supported AAC track is advertised, continue with video only.
+If live startup has valid timed video but cannot synchronize audio
+before the deadline or startup queue limit, retry once in a fresh
+session with audio disabled. No such fallback changes a recording or
+an already initialized stream.
 When an audio track is selected, the volume slider becomes available.
 The video starts muted to allow autoplay, then attempts to restore the preferred volume.
 Recording playback and native measurements need device validation.
@@ -369,7 +370,7 @@ The caller must request audio in the stream URL.
 If no audio track can be selected, continue with video alone.
 Create the sink for the selected tracks after SETUP.
 When both tracks are selected, the synchronization coordinator supplies
-separate MP4 streams to the sink. Default playback remains video-only.
+separate MP4 streams to the sink.
 A source change on either selected track ends playback rather than
 combining independent clocks. Recoverable video timing errors discard
 the affected run and wait for another IDR without reconnecting.
@@ -378,12 +379,13 @@ initial sender reports. Bind each source on its first selected RTP
 packet so unrelated reports cannot replace its matching report while
 media is being assembled. Each selected source ends independently at
 RTCP goodbye. A source ending without a timed sample and matching
-report fails immediately when audio is selected. Video drains final
+report fails immediately when audio is selected, except for the bounded
+live startup fallback described above. Video drains final
 timing only after an undamaged
 end-of-stream NAL; audio discards any partial AU. Known durations
 are used without inventing a final interval. The session and sink
 finish normally only after both selected sources have ended. Missing
-reports or a stalled remaining track fail rather than silently dropping
+reports or a stalled remaining track after startup fail rather than silently dropping
 audio. Normal recording completion does not request automatic replay.
 A long unmatched tail can still exceed the pending queue limit before
 both sources end; fail rather than buffer without a bound.

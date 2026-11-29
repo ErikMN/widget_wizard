@@ -76,11 +76,11 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  const createTestServer = (native, audio = false) => createServer({
+  const createTestServer = (native, audio) => createServer({
     configFile: false,
     define: {
       'import.meta.env.VITE_NATIVE_RTP_H264': JSON.stringify(native ? '1' : '0'),
-      'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': JSON.stringify(audio ? '1' : '0')
+      'import.meta.env.VITE_NATIVE_RTP_H264_AUDIO': audio === undefined ? 'undefined' : JSON.stringify(audio ? '1' : '0')
     },
     server: { middlewareMode: true, ws: false, hmr: false },
     /* Keep mocked packages inside Vite so the test resolver can intercept them. */
@@ -156,8 +156,8 @@ before(async () => {
     ]
   });
   server = await createTestServer(false);
-  nativeServer = await createTestServer(true);
-  nativeAudioServer = await createTestServer(true, true);
+  nativeServer = await createTestServer(true, false);
+  nativeAudioServer = await createTestServer(true);
   React = await import('react');
   testing = await import('@testing-library/react');
   ({ PlaybackArea } = await server.ssrLoadModule(
@@ -532,7 +532,7 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
   assert.equal(current.ref.current, null);
 });
 
-test('opts in to native AAC playback and reports the muted initial volume', () => {
+test('requests native AAC by default and reports the muted initial volume', () => {
   const current = mount('RTP_H264', NativeAudioPlaybackArea);
   const stream = globalThis.__h264Playback;
   assert.equal(stream.options.audio, true);
