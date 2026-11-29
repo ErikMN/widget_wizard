@@ -38,6 +38,7 @@ import { usePlaybackProperties } from './native/usePlaybackProperties';
 import { usePlaybackVolume } from './native/usePlaybackVolume';
 import { usePlaybackRetry } from './native/usePlaybackRetry';
 import { StreamStats } from './native/StreamStats';
+import { createPlaybackMetrics } from './native/playbackMetrics';
 
 import {
   useSwitch,
@@ -281,8 +282,26 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     const { volume, muted, audioBlocked, toggleMute, setVolume } = usePlaybackVolume(
       audioElement, preferredVolume, saveVolume
     );
+    const playbackMetrics = useRef<ReturnType<typeof createPlaybackMetrics> | undefined>(undefined);
+    useLayoutEffect(() => {
+      playbackMetrics.current = createPlaybackMetrics();
+      return () => {
+        playbackMetrics.current = undefined;
+      };
+    }, [playbackRequest]);
+    useLayoutEffect(() => {
+      if (videoProperties) {
+        const element = videoProperties.el;
+        playbackMetrics.current?.markPlaying(
+          element instanceof HTMLVideoElement ? element : undefined
+        );
+      }
+    }, [videoProperties, playbackRequest]);
     const readMetrics = useCallback(
-      () => videoProperties?.readMetrics?.() ?? {},
+      () => ({
+        ...playbackMetrics.current?.read(),
+        ...videoProperties?.readMetrics?.()
+      }),
       [videoProperties]
     );
 
