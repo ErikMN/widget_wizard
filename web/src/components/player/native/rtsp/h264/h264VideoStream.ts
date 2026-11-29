@@ -32,12 +32,13 @@ export const startH264VideoStream = (
     readonly audio: boolean;
     readonly recording?: boolean;
     readonly autoRetry?: boolean;
+    /* Report the negotiated audio availability before PLAY. */
+    readonly onAudioSelected?: (selected: boolean) => void;
     readonly onRecordingClock?: (clock: RecordingClock) => void;
     readonly onMetrics?: (metrics: H264Metrics) => void;
   }
 ): (() => void) => {
   const timeline = createH264TrackTimeline();
-  const withAudio = options?.audio === true;
   const muxer = createAvcMuxer();
   const metrics = options?.onMetrics ? createH264Metrics() : undefined;
   let audioFormat: AacFormat | undefined;
@@ -176,7 +177,10 @@ export const startH264VideoStream = (
     append(samples);
   };
 
-  const selectAudio = (description: SdpDescription): SdpTrack => {
+  const selectAudio = (description: SdpDescription): SdpTrack | undefined => {
+    if (!options?.audio || !description.aggregateControlUri) {
+      return undefined;
+    }
     for (const track of description.tracks) {
       if (track.media !== 'audio') {
         continue;
@@ -200,11 +204,11 @@ export const startH264VideoStream = (
         return track;
       }
     }
-    throw new Error('No supported RTP AAC audio track');
+    return undefined;
   };
 
   const finishTracks = () => {
-    if (stopped || finishing || !videoEnded || (withAudio && !audioEnded)) {
+    if (stopped || finishing || !videoEnded || (audioFormat && !audioEnded)) {
       return;
     }
     finishing = true;
@@ -253,7 +257,6 @@ export const startH264VideoStream = (
   };
 
   try {
-    sink = createMp4Sink(video, () => end(!options?.recording), fail, { separateTracks: withAudio });
     video.addEventListener('timeupdate', progress);
     stopSession = startRtspSession(urls, offset, {
       selectTracks: (description) => {
@@ -272,7 +275,8 @@ export const startH264VideoStream = (
             }
             payload = entry;
             videoControlUri = track.controlUri;
-            return withAudio ? [track, selectAudio(description)] : [track];
+            const audioTrack = selectAudio(description);
+            return audioTrack ? [track, audioTrack] : [track];
           }
         }
         throw new Error('No supported RTP H.264 video track');
@@ -282,14 +286,16 @@ export const startH264VideoStream = (
           throw new Error('Missing RTP H.264 payload description');
         }
         assembler = createH264AccessUnitAssembler(payload.payloadType, format);
-        if (withAudio) {
-          if (!audioFormat) {
-            throw new Error('Missing RTP AAC payload description');
-          }
+        if (audioFormat) {
           audioDepacketizer = createAacDepacketizer(audioFormat);
           audioTimeline = createAacTrackTimeline(audioFormat);
           sync = createAvSync(audioFormat);
         }
+        /* Configure the sink for negotiated tracks, not the requested ones. */
+        sink = createMp4Sink(video, () => end(!options?.recording), fail, {
+          separateTracks: audioFormat !== undefined
+        });
+        options?.onAudioSelected?.(audioFormat !== undefined);
       },
       /* Neither a live nor a recording stream should stall indefinitely. */
       onPlay: (range, rtpInfo) => {

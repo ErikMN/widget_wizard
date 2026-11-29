@@ -36,6 +36,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       video.muted = true;
       let ended = false;
       let playing = false;
+      let hasAudio = false;
       let width = 0;
       let height = 0;
       /* Live playback uses the media element clock without a recording range. */
@@ -55,7 +56,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         reportedTimeline = timeline;
         onPlaying({
           el: video, width, height, readMetrics,
-          ...(audio ? { volume: video.muted ? 0 : video.volume } : {}),
+          ...(hasAudio ? { volume: video.muted ? 0 : video.volume } : {}),
           ...(timeline ? { timeline } : {})
         });
       };
@@ -98,6 +99,11 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
         {
           audio, recording, autoRetry,
+          onAudioSelected: (selected) => {
+            if (!ended) {
+              hasAudio = selected;
+            }
+          },
           onRecordingClock: recording ? onRecordingClock : undefined,
           onMetrics: (update) => {
             if (!ended) {
