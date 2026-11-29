@@ -223,8 +223,10 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     /**
      * Controls
      */
+    const reconnectAttempts = useRef(0);
     const retryStream = useCallback(() => {
       if (playbackRequestedRef.current && document.visibilityState === 'visible') {
+        reconnectAttempts.current++;
         setRefresh((value) => value + 1);
       }
     }, []);
@@ -299,6 +301,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     }, [videoProperties, playbackRequest]);
     const readMetrics = useCallback(
       () => ({
+        reconnectAttempts: reconnectAttempts.current,
         ...playbackMetrics.current?.read(),
         ...videoProperties?.readMetrics?.()
       }),

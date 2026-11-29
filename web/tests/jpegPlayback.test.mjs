@@ -414,7 +414,9 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   assert.deepEqual(image.subarray(0, 2), bytes(0xff, 0xd8));
   assert.deepEqual(image.subarray(-4), bytes(1, 2, 0xff, 0xd9));
   await resolveDecode(0);
-  assert.deepEqual(current.reports, [{ el: current.canvas, width: 32, height: 16 }]);
+  assert.deepEqual(current.reports, [{ el: current.canvas, width: 32, height: 16,
+    readMetrics: current.reports[0].readMetrics }]);
+  assert.ok(current.reports[0].readMetrics().rtpPackets > 0);
   current.socket.message(jpegPacket(900, 2));
   t.mock.timers.tick(10);
   await resolveDecode(1);
