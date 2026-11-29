@@ -16,6 +16,8 @@ import { createRtcpTrackClock } from './rtcpTrackClock';
 
 const MAX_STARTUP_BYTES = 32 * 1024 * 1024;
 
+export class AvSyncStartupLimitError extends Error {}
+
 type PendingSample =
   | { readonly track: 'video'; readonly sample: H264TrackSample }
   | { readonly track: 'audio'; readonly sample: AacTrackSample };
@@ -178,7 +180,7 @@ export const createAvSync = (format: AacFormat) => {
 
       if (pendingSegments + segments > MAX_PENDING_SEGMENTS ||
           pendingBytes + bytes > MAX_STARTUP_BYTES) {
-        throw new Error('AV synchronization startup exceeds storage limits');
+        throw new AvSyncStartupLimitError('AV synchronization startup exceeds storage limits');
       }
       pending.push(entry);
       pendingBytes += bytes;

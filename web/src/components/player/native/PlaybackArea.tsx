@@ -104,7 +104,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
     /* Explicit opt-in for testing native playback on physical devices. */
     if (format === 'RTP_H264' && import.meta.env.VITE_NATIVE_RTP_H264 === '1') {
       const audio = parameters.audio === '1' ||
-        (parameters.audio === undefined && import.meta.env.VITE_NATIVE_RTP_H264_AUDIO === '1');
+        (parameters.audio === undefined && import.meta.env.VITE_NATIVE_RTP_H264_AUDIO !== '0');
       const streamParameters = { ...parameters, audio: parameters.audio ?? (audio ? '1' : '0') };
       const urls = play
         ? getStreamUrls(

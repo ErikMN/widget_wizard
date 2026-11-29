@@ -119,7 +119,7 @@ const setup = (audio = false, recording = false, offset = 0, sourceType = TestSo
       onAudioSelected: (selected) => audioSelections.push(selected)
     });
   stops.push(stop);
-  return { socket, get source() { return source; }, video, ended, clocks, metrics, audioSelections, stop };
+  return { get socket() { return socket; }, get source() { return source; }, video, ended, clocks, metrics, audioSelections, stop };
 };
 const encoder = new TextEncoder();
 const reply = (socket, headers = {}, body = '') => {
@@ -664,5 +664,109 @@ test('negotiates the documented VAPIX AAC description without streamtype', async
   drain(stream.source);
   assert.equal(stream.source.audioMime, 'audio/mp4; codecs="mp4a.40.2"');
   assert.deepEqual(decodeTimes(stream.source.audioBuffer), [4000n]);
+  assert.deepEqual(stream.ended, []);
+});
+
+test('retries a live audio startup once without audio when valid video cannot be synchronized', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stream = setup(true);
+  await play(stream, true);
+  const first = stream.socket;
+  const firstSource = stream.source;
+  let sequence = sendPicture(first, 0, 100, 1);
+  sequence = sendPicture(first, 1, 9100, sequence);
+  sendPicture(first, 0, 18100, sequence);
+  assert.deepEqual(firstSource.allocations, []);
+  t.mock.timers.tick(30000);
+  assert.equal(first.readyState, TestSocket.CLOSED);
+  assert.notEqual(stream.socket, first);
+  assert.deepEqual(stream.ended, []);
+  await describe(stream, aacDescription());
+  assert.equal(new URL(stream.socket.sent[0].uri).searchParams.get('audio'), '0');
+  finishSetup(stream, false);
+  assert.deepEqual(stream.audioSelections, [true, false]);
+  sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  drain(stream.source);
+  assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+  assert.equal(stream.source.audioMime, undefined);
+  stream.stop();
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+});
+
+test('does not retry a recording without its negotiated audio', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stream = setup(true, true);
+  await play(stream, true);
+  const first = stream.socket;
+  let sequence = sendPicture(first, 0, 100, 1);
+  sequence = sendPicture(first, 1, 9100, sequence);
+  sendPicture(first, 0, 18100, sequence);
+  t.mock.timers.tick(30000);
+  assert.equal(stream.socket, first);
+  assert.deepEqual(stream.ended, [false]);
+});
+
+test('cancels the video-only startup fallback without requesting another session', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stream = setup(true);
+  await play(stream, true);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  const first = stream.socket;
+  t.mock.timers.tick(30000);
+  assert.notEqual(stream.socket, first);
+  const next = stream.socket;
+  stream.stop();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(next.readyState, TestSocket.CLOSED);
+  t.mock.timers.tick(60000);
+  assert.equal(stream.socket, next);
+  assert.deepEqual(stream.ended, []);
+});
+
+test('does not fall back to video only after synchronized output starts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stream = setup(true);
+  await play(stream, true);
+  sendReport(stream.socket, 3, 1, 100);
+  sendReport(stream.socket, 7, 2, 42);
+  sendAudio(stream.socket, 42, 1);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  drain(stream.source);
+  assert.deepEqual(stream.source.allocations, [stream.source.mime, stream.source.audioMime]);
+  const first = stream.socket;
+  t.mock.timers.tick(30000);
+  assert.equal(stream.socket, first);
+  assert.deepEqual(stream.ended, [false]);
+});
+
+test('releases the unsynchronized startup queue and retries video only once', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  const first = stream.socket;
+  const source = stream.source;
+  let sequence = sendPicture(first, 0, 100, 1);
+  sequence = sendPicture(first, 1, 9100, sequence);
+  sendPicture(first, 0, 18100, sequence);
+  for (let i = 0; i < 512 && stream.socket === first; i++) {
+    sendAudio(first, 42 + i * 1024, i + 1);
+  }
+  assert.equal(first.readyState, TestSocket.CLOSED);
+  assert.notEqual(stream.socket, first);
+  assert.deepEqual(source.allocations, []);
+  assert.deepEqual(stream.ended, []);
+  const next = stream.socket;
+  stream.stop();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(next.readyState, TestSocket.CLOSED);
   assert.deepEqual(stream.ended, []);
 });
