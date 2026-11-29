@@ -5,7 +5,7 @@ import React, {
   useRef
 } from 'react';
 import { startHttpMp4Stream } from './httpMp4Stream';
-import type { PlaybackProperties } from './types';
+import type { PlaybackProperties, PlaybackTimeline } from './types';
 
 interface HttpMp4VideoProps {
   readonly src?: string;
@@ -27,6 +27,7 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
       let playing = false;
       let width = 0;
       let height = 0;
+      const timeline: PlaybackTimeline = { readCurrentTime: () => video.currentTime };
 
       const reportDimensions = () => {
         if (!playing || !video.videoWidth || !video.videoHeight) {
@@ -41,7 +42,8 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
         onPlaying({
           el: video,
           width,
-          height
+          height,
+          timeline
         });
       };
 
