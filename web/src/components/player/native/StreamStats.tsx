@@ -11,10 +11,11 @@ const StatsWrapper = styled.div`
   position: absolute;
   top: 24px;
   left: 24px;
-  width: 360px;
-  min-width: 240px;
+  width: 440px;
+  min-width: 0;
   max-width: 80%;
   max-height: 80%;
+  overflow-y: auto;
   border-radius: 4px;
   background: #292929 0% 0% no-repeat padding-box;
   opacity: 0.88;
@@ -63,11 +64,25 @@ const HideLink = styled.a`
 
 const Data = styled.div`
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 24px;
   row-gap: 16px;
   width: 100%;
-  padding: 16px 24px 24px;
+  box-sizing: border-box;
+  padding: 8px 24px 16px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+`;
+
+const SectionTitle = styled.div`
+  padding: 8px 24px 0;
+  border-top: 1px solid #525252;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e0e0e0;
 `;
 
 const StatItem = styled.div`
@@ -79,12 +94,14 @@ const StatName = styled.div`
   font-size: 12px;
   line-height: 17px;
   color: #b8b8b8;
+  overflow-wrap: anywhere;
 `;
 
 const StatValue = styled.div`
   font-size: 13px;
   line-height: 18px;
   color: #e0e0e0;
+  overflow-wrap: anywhere;
 `;
 
 const StatsShow = styled.div`
@@ -141,14 +158,21 @@ const StatsData = ({
   const stats = getStreamStats(format, width, height, refresh, volume, metrics);
 
   return (
-    <Data>
-      {stats.map((stat) => (
-        <StatItem key={stat.name}>
-          <StatName>{stat.name}</StatName>
-          <StatValue>{`${stat.value} ${stat.unit ?? ''}`}</StatValue>
-        </StatItem>
+    <>
+      {[...new Set(stats.map(stat => stat.section))].map(section => (
+        <React.Fragment key={section}>
+          <SectionTitle>{section}</SectionTitle>
+          <Data>
+            {stats.filter(stat => stat.section === section).map(stat => (
+              <StatItem key={stat.name}>
+                <StatName>{stat.name}</StatName>
+                <StatValue>{stat.unit ? `${stat.value} ${stat.unit}` : stat.value}</StatValue>
+              </StatItem>
+            ))}
+          </Data>
+        </React.Fragment>
       ))}
-    </Data>
+    </>
   );
 };
 
