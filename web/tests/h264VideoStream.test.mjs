@@ -93,26 +93,28 @@ const urls = {
   websocketUrl: 'wss://camera/rtsp-over-websocket',
   tokenUrl: 'https://camera/axis-cgi/rtspwssession.cgi'
 };
-const setup = (audio = false, recording = false, offset = 0) => {
+const setup = (audio = false, recording = false, offset = 0, sourceType = TestSource) => {
   let socket;
   let source;
   const ended = [];
   const clocks = [];
   const metrics = [];
+  const audioSelections = [];
   const video = new TestVideo();
   globalThis.WebSocket = class extends TestSocket {
     constructor() { super(); socket = this; }
   };
-  globalThis.MediaSource = TestSource;
+  globalThis.MediaSource = sourceType;
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
   const stop = startH264VideoStream(video, urls, offset, (retry) => ended.push(retry),
     {
       audio, recording, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined,
-      onMetrics: (update) => metrics.push(update)
+      onMetrics: (update) => metrics.push(update),
+      onAudioSelected: (selected) => audioSelections.push(selected)
     });
   stops.push(stop);
-  return { socket, source, video, ended, clocks, metrics, stop };
+  return { socket, get source() { return source; }, video, ended, clocks, metrics, audioSelections, stop };
 };
 const encoder = new TextEncoder();
 const reply = (socket, headers = {}, body = '') => {
@@ -123,31 +125,41 @@ const reply = (socket, headers = {}, body = '') => {
     Object.entries(fields).map(([name, value]) => name + ': ' + value + '\r\n').join('') +
     '\r\n' + body));
 };
-const play = async (stream, audio = false, headers = {}, legacyAudio = false) => {
-  const { socket, source } = stream;
-  source.open();
+const describe = async (stream, audioLines = [], aggregate = true) => {
+  const { socket } = stream;
   socket.open();
   await new Promise((resolve) => setImmediate(resolve));
   reply(socket);
   reply(socket, { 'Content-Type': 'application/sdp' }, [
-    'v=0', 'a=control:*', 'm=video 0 RTP/AVP 96', 'a=control:video',
+    'v=0', ...(aggregate ? ['a=control:*'] : []),
+    'm=video 0 RTP/AVP 96', 'a=control:video',
     'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1',
-    ...(audio ? [
-      'm=audio 0 RTP/AVP 97', 'a=control:audio',
-      legacyAudio ? 'a=rtpmap:97 mpeg4-generic/16000/1' : 'a=rtpmap:97 MPEG4-GENERIC/48000/1',
-      legacyAudio
-        ? 'a=fmtp:97 profile-level-id=15; mode=AAC-hbr;config=1408; ' +
-          'SizeLength=13; IndexLength=3;IndexDeltaLength=3; Profile=1; bitrate=64000;'
-        : 'a=fmtp:97 streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
-          'sizelength=13;indexlength=3;indexdeltalength=3'
-    ] : [])
+    ...audioLines
   ].join('\r\n'));
+};
+const aacDescription = (legacyAudio = false) => [
+  'm=audio 0 RTP/AVP 97', 'a=control:audio',
+  legacyAudio ? 'a=rtpmap:97 mpeg4-generic/16000/1' : 'a=rtpmap:97 MPEG4-GENERIC/48000/1',
+  legacyAudio
+    ? 'a=fmtp:97 profile-level-id=15; mode=AAC-hbr;config=1408; ' +
+      'SizeLength=13; IndexLength=3;IndexDeltaLength=3; Profile=1; bitrate=64000;'
+    : 'a=fmtp:97 streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
+      'sizelength=13;indexlength=3;indexdeltalength=3'
+];
+const finishSetup = (stream, audio, headers = {}) => {
+  const { socket } = stream;
   reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=2-3' });
   if (audio) {
     assert.equal(socket.sent.at(-1).method, 'SETUP');
     reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=6-7' });
   }
+  assert.equal(socket.sent.at(-1).method, 'PLAY');
+  stream.source.open();
   reply(socket, headers);
+};
+const play = async (stream, audio = false, headers = {}, legacyAudio = false) => {
+  await describe(stream, audio ? aacDescription(legacyAudio) : []);
+  finishSetup(stream, audio, headers);
 };
 const interleave = (channel, payload) => {
   const data = new Uint8Array(payload.length + 4);
@@ -290,6 +302,7 @@ const decodeTimes = (buffer) => buffer.chunks.slice(1).map((chunk) =>
 test('negotiates separate AAC and AVC tracks and waits for matching sender reports', async () => {
   const stream = setup(true);
   await play(stream, true);
+  assert.deepEqual(stream.audioSelections, [true]);
   assert.deepEqual(stream.socket.sent.map((message) => message.method),
     ['OPTIONS', 'DESCRIBE', 'SETUP', 'SETUP', 'PLAY']);
   sendReport(stream.socket, 7, 2, 42, 0x40000000);
@@ -352,20 +365,76 @@ test('rejects a changed audio source even before an access unit is complete', as
   assert.equal(stream.video.src, undefined);
 });
 
-test('fails explicit audio selection when SDP has no supported audio track', async () => {
+test('plays video when requested audio is absent or cannot be selected', async () => {
+  class VideoOnlySource extends TestSource {
+    static isTypeSupported(type) { return type.startsWith('video/mp4;'); }
+  }
+  for (const [audio, lines, aggregate, sourceType] of [
+    [true, [], true, TestSource],
+    [true, ['m=audio 0 RTP/AVP 0', 'a=control:audio'], true, TestSource],
+    [true, aacDescription().map((line) => line.replace('config=1188', 'config=invalid')), true, TestSource],
+    [true, aacDescription(), true, VideoOnlySource],
+    [true, aacDescription(), false, TestSource],
+    [false, aacDescription(), true, TestSource]
+  ]) {
+    const stream = setup(audio, false, 0, sourceType);
+    await describe(stream, lines, aggregate);
+    finishSetup(stream, false);
+    assert.deepEqual(stream.audioSelections, [false]);
+    assert.deepEqual(stream.socket.sent.map((message) => message.method),
+      ['OPTIONS', 'DESCRIBE', 'SETUP', 'PLAY']);
+    let sequence = sendPicture(stream.socket, 0, 100, 1);
+    sequence = sendPicture(stream.socket, 1, 9100, sequence);
+    sendPicture(stream.socket, 0, 18100, sequence);
+    drain(stream.source);
+    assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+    assert.equal(stream.source.audioMime, undefined);
+    assert.deepEqual(stream.ended, []);
+    goodbye(stream.socket, 3, 1);
+    drain(stream.source);
+    assert.equal(stream.source.readyState, 'ended');
+    stream.video.dispatchEvent(new Event('ended'));
+    assert.deepEqual(stream.ended, [true]);
+    stream.stop();
+  }
+});
+
+test('cancels before negotiation without creating a media sink', async () => {
   const stream = setup(true);
-  stream.source.open();
-  stream.socket.open();
+  stream.stop();
   await new Promise((resolve) => setImmediate(resolve));
-  reply(stream.socket);
-  reply(stream.socket, { 'Content-Type': 'application/sdp' }, [
-    'v=0', 'a=control:*', 'm=video 0 RTP/AVP 96', 'a=control:video',
-    'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1',
-    'm=audio 0 RTP/AVP 0', 'a=control:audio'
-  ].join('\r\n'));
-  assert.deepEqual(stream.ended, [false]);
   assert.equal(stream.socket.readyState, TestSocket.CLOSED);
-  assert.deepEqual(stream.socket.sent.map((message) => message.method), ['OPTIONS', 'DESCRIBE']);
+  assert.equal(stream.source, undefined);
+  assert.deepEqual(stream.audioSelections, []);
+  assert.deepEqual(stream.ended, []);
+});
+
+test('selects supported AAC after skipping an unsupported audio track', async () => {
+  const stream = setup(true);
+  await describe(stream, [
+    'm=audio 0 RTP/AVP 0', 'a=control:other',
+    ...aacDescription()
+  ]);
+  finishSetup(stream, true);
+  assert.deepEqual(stream.audioSelections, [true]);
+  assert.equal(stream.socket.sent[3].uri, 'rtsp://camera/axis-media/audio');
+  assert.deepEqual(stream.ended, []);
+});
+
+test('cancels during SETUP without creating a media sink', async () => {
+  const stream = setup(true);
+  await describe(stream, aacDescription());
+  reply(stream.socket, {
+    Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=2-3'
+  });
+  assert.equal(stream.socket.sent.at(-1).method, 'SETUP');
+  assert.equal(stream.source, undefined);
+  stream.stop();
+  assert.equal(stream.socket.sent.at(-1).method, 'TEARDOWN');
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.equal(stream.source, undefined);
+  assert.deepEqual(stream.audioSelections, []);
+  assert.deepEqual(stream.ended, []);
 });
 
 test('fails completion when selected tracks lack synchronization reports', async () => {

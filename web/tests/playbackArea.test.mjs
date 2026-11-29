@@ -541,6 +541,7 @@ test('opts in to native AAC playback and reports the muted initial volume', () =
   assert.equal(current.props.request.parameters.audio, undefined);
   assert.equal(stream.video.muted, true);
   assert.equal(globalThis.__legacyPlaybackProps, undefined);
+  stream.options.onAudioSelected(true);
   Object.defineProperties(stream.video, {
     videoWidth: { value: 1280, configurable: true },
     videoHeight: { value: 720, configurable: true }
@@ -902,4 +903,38 @@ test('retains RTSP recording progress and seeking', () => {
   testing.fireEvent.click(bar, { clientX: 50 });
   assert.deepEqual(seeks, [10]);
   view.unmount();
+});
+
+test('shows volume only when an audio track was selected for the active request', () => {
+  const current = mount('RTP_H264', NativeAudioPlaybackArea);
+  const first = globalThis.__h264Playback;
+  first.options.onAudioSelected(false);
+  Object.defineProperties(first.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+  assert.equal(first.options.audio, true);
+  assert.equal(current.reports[0].volume, undefined);
+  assert.equal(current.reports[0].timeline.readCurrentTime(), 0);
+
+  current.rerender({ request: { ...current.props.request, refresh: 1 } });
+  const next = globalThis.__h264Playback;
+  assert.equal(first.stopped, true);
+  first.options.onAudioSelected(true);
+  next.options.onAudioSelected(true);
+  Object.defineProperties(next.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
+  assert.equal(current.reports.at(-1).volume, 0);
+
+  current.rerender({ request: { ...current.props.request, refresh: 2 } });
+  const silent = globalThis.__h264Playback;
+  next.options.onAudioSelected(true);
+  silent.options.onAudioSelected(false);
+  Object.defineProperties(silent.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
+  assert.equal(current.reports.at(-1).volume, undefined);
 });

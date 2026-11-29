@@ -345,11 +345,13 @@ for sender report based alignment.
 `rtsp/h264/h264VideoStream.ts` connects the RTSP session, access unit
 assembler, track timeline, AVC muxer and sink.
 It selects H.264 at 90 kHz with a supported packetization mode.
-The optional `audio: true` setting also requires supported AAC-hbr
-audio and aggregate RTSP control. The caller must request audio in
-the stream URL. Both tracks use one session and the negotiated RTP
-and RTCP channels; the synchronization coordinator supplies separate
-MP4 streams to the sink. Default playback remains video-only.
+The optional `audio: true` setting requests AAC-hbr audio when the
+description and browser support it and aggregate RTSP control is available.
+The caller must request audio in the stream URL.
+If no audio track can be selected, continue with video alone.
+Create the sink for the selected tracks after SETUP.
+When both tracks are selected, the synchronization coordinator supplies
+separate MP4 streams to the sink. Default playback remains video-only.
 A source change on either selected track ends playback rather than
 combining independent clocks. Recoverable video timing errors discard
 the affected run and wait for another IDR without reconnecting.
@@ -371,9 +373,10 @@ both sources end; fail rather than buffer without a bound.
 dimensions on playback and resize. Live streams report the media
 element clock with no recording range. The existing controls use this
 clock and the element's buffered ranges for the live progress bar.
-When audio is requested it also reports the current effective volume,
-initially zero, for the existing controls. Playback listeners are removed when the stream ends or the
-request is replaced. The VAPIX audio request is set by `PlaybackArea.tsx`;
+When an audio track is selected it also reports the current effective
+volume, initially zero, for the existing controls. Playback listeners
+are removed when the stream ends or the request is replaced.
+The VAPIX audio request is set by `PlaybackArea.tsx`;
 see [VAPIX video streaming](https://developer.axis.com/vapix/network-video/video-streaming/).
 The VAPIX DESCRIBE example omits the mandatory `streamtype` parameter
 (see [RFC 3640 section 4.1](https://www.rfc-editor.org/rfc/rfc3640.html#section-4.1)),
@@ -802,7 +805,7 @@ Stop, Refresh, channel and resolution changes, FPS changes, page
 visibility, snapshots, fullscreen and overlay geometry.
 For H.264, include variable frame intervals and B-frames where
 available. Check audio volume, startup synchronization and drift,
-including a device without audio in the video-only run.
+including an audio request on a device that advertises video only.
 Check interrupted connections, manual recovery and enabled 503 retries.
 For recording requests, seek near the beginning, middle and end,
 compare current and buffered positions, and verify completion without
