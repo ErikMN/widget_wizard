@@ -141,6 +141,18 @@ discarded, and the next valid AU marks a discontinuity. The RTP clock
 and declared frame duration determine each AU timestamp, including
 wraparound. No interval is stretched to replace lost audio.
 
+`rtsp/aac/aacTrackTiming.ts` extends complete AU timestamps into a
+track-relative decode timeline in audio clock ticks. The first AU starts
+at zero. Decode and presentation times are identical, and each sample
+keeps its negotiated duration. Marked forward gaps are preserved, not
+filled with silence. As in the depacketizer, forward gaps must be shorter
+than half an RTP timestamp cycle. The modular timestamps alone cannot
+distinguish longer gaps or a clock reset from valid timing. Overlap
+within that range, unmarked gaps and source changes close the timeline.
+Complete samples are emitted immediately without buffering.
+Create a new timeline after a seek or reconnect. The caller synchronizes
+its origin with the video track before muxing (RFC 3640 section 3.2).
+
 The [AAC fixture notes](../../../../tests/fixtures/aac-timing.md) describe
 the real FFmpeg frames used in the depacketizer regression tests.
 See also the upstream [AAC parser](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/aacdepay/parser.ts).
