@@ -106,7 +106,7 @@ const setup = (audio = false, recording = false, offset = 0) => {
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
   const stop = startH264VideoStream(video, urls, offset, (retry) => ended.push(retry),
-    audio || recording ? { audio, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined }
+    audio || recording ? { audio, recording, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined }
       : undefined);
   stops.push(stop);
   return { socket, source, video, ended, clocks, stop };
@@ -519,5 +519,26 @@ test('continues playback without a recording clock when metadata is unavailable 
     assert.deepEqual(stream.clocks, []);
     assert.deepEqual(stream.ended, []);
     stream.stop();
+  }
+});
+
+test('does not request automatic replay after a recording completes', async () => {
+  for (const audio of [false, true]) {
+    const stream = setup(audio, true);
+    await play(stream, audio, recordingHeaders);
+    if (audio) {
+      sendReport(stream.socket, 3, 1, 100);
+      sendReport(stream.socket, 7, 2, 42);
+      sendAudio(stream.socket, 42, 1);
+    }
+    let sequence = sendPicture(stream.socket, 0, 100, 1);
+    sequence = sendPicture(stream.socket, 1, 9100, sequence);
+    sendPicture(stream.socket, ['Cw=='], 9100, sequence);
+    goodbye(stream.socket, 3, 1);
+    if (audio) goodbye(stream.socket, 7, 2);
+    drain(stream.source);
+    assert.equal(stream.source.readyState, 'ended');
+    stream.video.dispatchEvent(new Event('ended'));
+    assert.deepEqual(stream.ended, [false]);
   }
 });
