@@ -14,6 +14,8 @@ import { AvSyncStartupLimitError, createAvSync } from '../avSync';
 import { StreamInterruptedError } from '../../streamError';
 import { createMp4Sink } from '../../mp4/mp4Sink';
 import { parseRtpPacket } from '../rtp';
+import { createRtpMetrics } from '../rtpMetrics';
+import type { StreamMetrics } from '../../types';
 import { parseRtcpPackets } from '../rtcp';
 import { startRtspSession } from '../rtspSession';
 import { readRecordingAnchor, recordingMediaOrigin, type RecordingAnchor, type RecordingClock } from '../recordingClock';
@@ -32,6 +34,7 @@ interface H264StreamOptions {
   readonly onAudioSelected?: (selected: boolean) => void;
   readonly onRecordingClock?: (clock: RecordingClock) => void;
   readonly onMetrics?: (metrics: H264Metrics) => void;
+  readonly onTransportMetrics?: (read: () => StreamMetrics) => void;
 }
 
 const startH264Attempt = (
@@ -45,6 +48,8 @@ const startH264Attempt = (
   const timeline = createH264TrackTimeline();
   const muxer = createAvcMuxer();
   const metrics = options?.onMetrics ? createH264Metrics() : undefined;
+  const transport = createRtpMetrics();
+  options?.onTransportMetrics?.(transport.read);
   let audioFormat: AacFormat | undefined;
   let audioDepacketizer: ReturnType<typeof createAacDepacketizer> | undefined;
   let audioTimeline: ReturnType<typeof createAacTrackTimeline> | undefined;
@@ -340,12 +345,14 @@ const startH264Attempt = (
         if (isAudio ? audioEnded : videoEnded) {
           return;
         }
+        transport.addBytes(data.byteLength);
         if (kind === 'rtp') {
           const packet = parseRtpPacket(data);
           if (isAudio) {
             if (!audioDepacketizer || !audioTimeline || !sync || packet.payloadType !== audioFormat?.payloadType) {
               return;
             }
+            transport.packet('audio', packet);
             if (audioSource !== undefined && audioSource !== packet.ssrc) {
               throw new Error('RTP AAC source changed');
             }
@@ -363,6 +370,7 @@ const startH264Attempt = (
             if (!assembler || packet.payloadType !== payload?.payloadType) {
               return;
             }
+            transport.packet('video', packet);
             if (source !== undefined && source !== packet.ssrc) {
               throw new Error('RTP H.264 source changed');
             }

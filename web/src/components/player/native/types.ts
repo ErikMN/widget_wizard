@@ -30,6 +30,9 @@ export interface StreamMetrics {
   readonly receivedBytes?: number;
   readonly receiveRate?: number;
   readonly audioEncoding?: string;
+  readonly rtpPackets?: number;
+  readonly sequenceGaps?: number;
+  readonly reconnectAttempts?: number;
 }
 
 /* Times are in seconds. The current time is relative to the range start. */
