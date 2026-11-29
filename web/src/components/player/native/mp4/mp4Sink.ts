@@ -249,6 +249,38 @@ export const createMp4Sink = (
     pump();
   };
 
+  /* Allocate every selected SourceBuffer before appending any
+   * initialization. Chromium rejects new buffers once its demuxer
+   * has initialized, even if the additional codec is supported.
+   */
+  const prepareBuffers = (): boolean => {
+    if (tracks.every((track) => track.buffer)) {
+      return true;
+    }
+    if (tracks.some((track) => !track.queue.length)) {
+      if (finishing) {
+        throw new Error('Missing MP4 initialization for a selected track');
+      }
+      return false;
+    }
+    for (const track of tracks) {
+      const { segment } = track.queue[0];
+      if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
+        throw new Error('Missing or unsupported MP4 initialization');
+      }
+    }
+    for (const track of tracks) {
+      const { segment } = track.queue[0];
+      const buffer = source.addSourceBuffer(segment.mime);
+      track.buffer = buffer;
+      track.mime = segment.mime;
+      buffer.addEventListener('updateend', onUpdate);
+      buffer.addEventListener('error', onBufferError);
+      buffer.addEventListener('abort', onBufferError);
+    }
+    return true;
+  };
+
   /* Start at most one browser operation per call. A full track must
    * not prevent the other track from receiving its next fragment.
    */
@@ -258,17 +290,9 @@ export const createMp4Sink = (
       return false;
     }
     const { segment } = entry;
-    let buffer = track.buffer;
+    const buffer = track.buffer;
     if (!buffer) {
-      if (!segment.initialization || !MediaSource.isTypeSupported(segment.mime)) {
-        throw new Error('Missing or unsupported MP4 initialization');
-      }
-      buffer = source.addSourceBuffer(segment.mime);
-      track.buffer = buffer;
-      track.mime = segment.mime;
-      buffer.addEventListener('updateend', onUpdate);
-      buffer.addEventListener('error', onBufferError);
-      buffer.addEventListener('abort', onBufferError);
+      throw new Error('Missing MP4 SourceBuffer');
     }
     const ranges = buffer.buffered;
     const removeUntil = removalEnd(track, ranges, video.currentTime - BUFFER_BEHIND);
@@ -350,6 +374,9 @@ export const createMp4Sink = (
             advanceAcrossGap();
           }
         }
+        return;
+      }
+      if (!prepareBuffers()) {
         return;
       }
       for (let i = 0; i < tracks.length; i++) {

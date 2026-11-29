@@ -60,6 +60,7 @@ class TestSource extends EventTarget {
   readyState = 'closed';
   buffer = new TestBuffer();
   audioBuffer = new TestBuffer();
+  allocations = [];
   static isTypeSupported(type) {
     return type.startsWith('video/mp4; codecs="avc1.') || type === 'audio/mp4; codecs="mp4a.40.2"';
   }
@@ -68,6 +69,10 @@ class TestSource extends EventTarget {
     this.dispatchEvent(new Event('sourceopen'));
   }
   addSourceBuffer(type) {
+    if (this.buffer.chunks.length || this.audioBuffer.chunks.length) {
+      throw new DOMException('Cannot allocate after initialization', 'QuotaExceededError');
+    }
+    this.allocations.push(type);
     if (type.startsWith('audio/')) {
       this.audioMime = type;
       return this.audioBuffer;
@@ -317,6 +322,7 @@ test('negotiates separate AAC and AVC tracks and waits for matching sender repor
   sendReport(stream.socket, 3, 1, 100);
   drain(stream.source);
   assert.equal(stream.source.audioMime, 'audio/mp4; codecs="mp4a.40.2"');
+  assert.deepEqual(stream.source.allocations, [stream.source.mime, stream.source.audioMime]);
   assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
   assert.deepEqual(decodeTimes(stream.source.audioBuffer), [12000n]);
   assert.deepEqual(stream.ended, []);
