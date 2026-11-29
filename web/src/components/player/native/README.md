@@ -375,8 +375,8 @@ whereas the multicast examples include it. The generic AAC parser
 requires this parameter by default. The VAPIX playback path explicitly
 allows its omission, but still validates the AAC-hbr mode, AU header
 layout and decoder configuration. A conflicting streamtype is rejected.
-The legacy route remains active by default until recording controls,
-statistics and interoperability have been addressed.
+The legacy route remains active by default until native playback
+has passed the device and browser checks below.
 
 See [W3C ISO BMFF byte stream format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/),
 ISO/IEC 14496-12 and ISO/IEC 14496-15, and the upstream
@@ -439,7 +439,8 @@ It requires a matching source for each report and a common NTP reference
 clock. RTP and NTP wraparound are handled using relative integer times.
 The result is rounded once to the target clock ticks and may be negative.
 The caller must choose a common media origin before generating MP4.
-This helper does not yet collect reports or correct clock drift.
+Report collection belongs to the track clock. Ongoing clock drift
+correction is not implemented.
 See the upstream [MP4 muxer](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/index.ts)
 for its use of NTP presentation times.
 
@@ -453,7 +454,8 @@ An all-zero NTP timestamp is unavailable (RFC 3550 section 6.4.1).
 Missing reports leave the anchor unavailable rather than guessing from
 packet arrival times. The caller owns the startup deadline, source
 termination and cleanup. Create a new clock after a seek or reconnect.
-Drift correction and playback integration remain separate work.
+The native audio and video coordinator uses these anchors for initial
+alignment. Later sender reports do not adjust the running media clock.
 
 The helpers in `rtsp/jpeg` rebuild complete JPEG images from RTP fragments.
 They retain the Axis dimension fallback, support generated and transmitted
@@ -633,8 +635,8 @@ picture and all later pictures in decoding order are omitted.
 On interruption, abort the timeline without flushing it.
 
 These are playback decode times, not recovered sender DTS. All times
-are in 90 kHz ticks; initial decode times may be negative. The future
-muxer must choose a common non-negative media timeline without losing
+are in 90 kHz ticks; initial decode times may be negative. The MP4
+muxer chooses a common non-negative media timeline without losing
 presentation offsets. Durations must fit MP4 unsigned 32-bit fields.
 Composition offsets must fit an unsigned 32-bit field when nonnegative
 or a signed 32-bit field when negative. A track run containing negative
@@ -706,14 +708,14 @@ the relation between independent clocks before muxing or synchronizing
 audio. A clean completion drains the assembler before finishing this
 timeline; an interruption aborts it instead.
 
-Streams without a known reordering bound or usable HRD timing remain
-unsupported. MP4 generation and browser integration are outstanding. Optional PPS
-extensions and the remaining slice syntax are not interpreted.
+Reordered streams without a known reordering bound or usable HRD
+timing remain unsupported. Optional PPS extensions and the remaining
+slice syntax are not interpreted.
 
 Multiple selected tracks require session-wide control. RTSP command
-authentication, separate sessions for individual tracks and general RTSP
-retry handling remain to be implemented. RTSP H.264 still uses the Axis
-playback implementation.
+authentication and separate sessions for individual tracks are outside
+the current browser transport scope. Native playback supports the
+opt-in 503 retry policy described above.
 
 See the [VAPIX streaming documentation](https://developer.axis.com/vapix/network-video/video-streaming/),
 the [Axis WebSocket implementation](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/ws-source/openwebsocket.ts),
@@ -760,22 +762,70 @@ callback refs during render.
 
 ## Verification
 
-Run `yarn test`, `yarn lint` and `yarn build` in the `web` directory.
+Run `yarn lint && yarn test && yarn build` in the `web` directory.
 `h264StreamTiming.test.mjs` exercises real libx264 pictures with variable
 frame intervals and HRD timing through RTP parsing, picture assembly and
 the track timeline. The [fixture notes](../../../../tests/fixtures/h264-timing.md)
 record the FFmpeg commands and reference timestamps. These tests do not
 verify browser decoding or camera interoperability.
 
-On physical cameras, check:
+### Device acceptance
 
-- Play, Stop, Refresh, all formats, camera, resolution and FPS changes.
-- Visibility changes, stream interruption and manual recovery after errors.
-- AV1 availability, codec-specific resolutions and saved settings on reload.
-- Audio, snapshots, statistics and widget alignment during resize and fullscreen.
-- Long-running playback, memory use and latency on supported browsers.
+Use the same device, stream settings, browser version and network for
+the upstream and native RTP H.264 runs. From the configured development
+environment in `web`, run the upstream baseline:
+
+```sh
+VITE_NATIVE_RTP_H264=0 VITE_NATIVE_RTP_H264_AUDIO=0 yarn start
+```
+
+Then restart with native video, with or without AAC:
+
+```sh
+VITE_NATIVE_RTP_H264=1 VITE_NATIVE_RTP_H264_AUDIO=0 yarn start
+VITE_NATIVE_RTP_H264=1 VITE_NATIVE_RTP_H264_AUDIO=1 yarn start
+```
+
+Run one command at a time. Use a device configured for supported AAC
+audio for the second native test. For deployed testing, use the same
+environment variables with `yarn build`. Confirm the baseline and
+candidate request equivalent media tracks before comparing results.
+
+Check the original formats and AV1 where supported. Exercise Play,
+Stop, Refresh, channel and resolution changes, FPS changes, page
+visibility, snapshots, fullscreen and overlay geometry.
+For H.264, include variable frame intervals and B-frames where
+available. Check audio volume, startup synchronization and drift,
+including a device without audio in the video-only run.
+Check interrupted connections, manual recovery and enabled 503 retries.
+For recording requests, seek near the beginning, middle and end,
+compare current and buffered positions, and verify completion without
+automatic replay. Include audio and video of unequal duration.
+
+### Performance comparison
+
+Repeat startup measurements and run sustained playback with the
+same settings in each implementation. Record device firmware, browser
+version, resolution, frame rate, audio settings and test duration.
+
+| Measurement | Method |
+| --- | --- |
+| Startup | Time from Play to first displayed picture |
+| Latency | Compare a visible clock in the camera scene and displayed video |
+| Playback | Video element `getVideoPlaybackQuality()` frame counters |
+| CPU and memory | Browser process or task manager, sampled during playback and after Stop |
+| Stability | Repeated refreshes and sustained playback, noting stalls, errors and drift |
+
+Compare the measurements under matching conditions, not just the
+stream statistics displayed by the player. The latter measure encoded
+media time and do not represent browser resource consumption.
+Record actual results; these instructions do not establish performance
+or device compatibility by themselves.
 
 The archived [Axis v13.3.3 source](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3)
-is the reference for remaining RTSP behavior. Retain upstream copyright
-and MIT notices when adapting code. Remove the two streaming dependencies
-only after all original formats have been replaced and tested.
+is the comparison baseline. Retain upstream copyright and MIT notices
+when adapting code. After the full checks and device acceptance pass,
+make native H.264 the default, remove the legacy adapter and both
+streaming dependencies, regenerate the lockfile with Yarn and run
+the full checks again. Keep the upstream route until it is no longer
+needed for comparison.
