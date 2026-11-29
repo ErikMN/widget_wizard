@@ -13,6 +13,7 @@ import { startRtspSession } from '../rtspSession';
 import type { SdpPayload } from '../sdp';
 import { createJpegFrameAssembler } from './jpegFrame';
 import { createJpegCanvasRenderer } from './jpegCanvas';
+import { createJpegMetrics } from './jpegMetrics';
 
 export const startJpegStream = (
   canvas: HTMLCanvasElement,
@@ -28,7 +29,6 @@ export const startJpegStream = (
 ): (() => void) => {
   let stopped = false;
   const transport = createRtpMetrics();
-  const readMetrics = () => stopped ? {} : transport.read();
   /* VAPIX identifies recording playback with the recordingid parameter. */
   const live = !new URL(urls.url).searchParams.has('recordingid');
   let width = 0;
@@ -37,6 +37,10 @@ export const startJpegStream = (
   let payload: SdpPayload | undefined;
   let assemble: ReturnType<typeof createJpegFrameAssembler> | undefined;
   let renderer: ReturnType<typeof createJpegCanvasRenderer> | undefined;
+  let metrics: ReturnType<typeof createJpegMetrics> | undefined;
+  const readMetrics = () => stopped ? {} : {
+    ...transport.read(), ...metrics?.read(), ...renderer?.readMetrics()
+  };
   let stopSession: (() => void) | undefined;
 
   const stop = () => {
@@ -49,6 +53,7 @@ export const startJpegStream = (
     renderer?.stop();
     renderer = undefined;
     assemble = undefined;
+    metrics = undefined;
   };
 
   const end = (retry: boolean) => {
@@ -92,6 +97,7 @@ export const startJpegStream = (
         throw new Error('Missing RTP JPEG payload description');
       }
       assemble = createJpegFrameAssembler(payload);
+      metrics = createJpegMetrics(payload.clockRate);
       renderer = createJpegCanvasRenderer(
         canvas,
         payload.clockRate,
@@ -115,13 +121,15 @@ export const startJpegStream = (
         source = packet.ssrc;
         const frame = assemble(packet);
         if (frame) {
+          metrics?.push(frame);
           renderer.push(frame);
         }
       } else {
         for (const packet of parseRtcpPackets(data)) {
           if (
             packet.type === 'bye' &&
-            packet.sources.some((ssrc) => source === undefined || ssrc === source)
+            source !== undefined &&
+            packet.sources.includes(source)
           ) {
             /* Finish presenting the received images before reporting the end. */
             stopSession?.();

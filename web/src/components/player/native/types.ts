@@ -39,6 +39,9 @@ export interface StreamMetrics {
   readonly audioChannels?: number;
   readonly audioBitrate?: number;
   readonly audioMuted?: boolean;
+  readonly presentedFrames?: number;
+  readonly discardedFrames?: number;
+  readonly queuedFrames?: number;
 }
 
 /* Times are in seconds. The current time is relative to the range start. */

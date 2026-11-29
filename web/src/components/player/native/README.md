@@ -525,9 +525,11 @@ The renderer resets its clock and discards obsolete queued images when
 timestamps move backwards or live images would be scheduled more than
 two seconds ahead. Live playback ends if no image is drawn within
 30 seconds of PLAY or the last successful draw, even if RTSP keepalive
-requests still succeed. Requests with a `recordingid` retain forward
-timing gaps and have no live inactivity deadline; each recording decode
-has a 30-second deadline instead. These are player recovery policies,
+requests still succeed. Requests with a `recordingid` also require a first successful draw
+within 30 seconds of PLAY. After the first draw, recording playback
+retains forward timing gaps and has a 30-second deadline per decode
+rather than a live inactivity deadline. Goodbye packets must match a
+source observed in RTP. These are player recovery policies,
 not RTSP protocol limits.
 
 Interlaced fields are not combined into full frames.

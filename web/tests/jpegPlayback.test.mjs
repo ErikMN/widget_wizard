@@ -160,6 +160,10 @@ test('decodes one image at a time and skips older due images', async (t) => {
   assert.equal(decodes.length, 3);
   await resolveDecode(2);
   assert.equal(drawings.length, 3);
+  const metrics = renderer.readMetrics();
+  assert.equal(metrics.presentedFrames, 3);
+  assert.equal(metrics.discardedFrames, 2);
+  assert.equal(metrics.queuedFrames, 0);
 });
 
 test('finishes queued images before notifying the end of a finite stream', async (t) => {
@@ -227,6 +231,7 @@ test('a rejected JPEG decode does not prevent the next image from drawing', asyn
   await resolveDecode(1);
   assert.equal(drawings.length, 1);
   assert.deepEqual(errors, []);
+  assert.equal(renderer.readMetrics().discardedFrames, 1);
 });
 
 test('a drawing failure releases the bitmap and reports one terminal error', async (t) => {
@@ -416,7 +421,12 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   await resolveDecode(0);
   assert.deepEqual(current.reports, [{ el: current.canvas, width: 32, height: 16,
     readMetrics: current.reports[0].readMetrics }]);
-  assert.ok(current.reports[0].readMetrics().rtpPackets > 0);
+  const metrics = current.reports[0].readMetrics();
+  assert.ok(metrics.rtpPackets > 0);
+  assert.equal(metrics.encoding, 'JPEG');
+  assert.equal(metrics.presentedFrames, 1);
+  assert.equal(metrics.discardedFrames, 0);
+  assert.equal(metrics.queuedFrames, 0);
   current.socket.message(jpegPacket(900, 2));
   t.mock.timers.tick(10);
   await resolveDecode(1);
@@ -428,6 +438,7 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   assert.equal(current.reports[1].width, 640);
   assert.equal(current.reports[1].height, 480);
   current.stop();
+  assert.deepEqual(current.reports[0].readMetrics(), {});
   assert.equal(last(current.socket).method, 'TEARDOWN');
   assert.equal(current.socket.closeCount, 1);
   assert.deepEqual(current.ended, []);
@@ -437,6 +448,8 @@ test('honors goodbye for the active source and drains the pending image', async 
   useClock(t);
   const current = start();
   await play(current.socket);
+  current.socket.message(bye(2));
+  assert.equal(current.socket.closeCount, 0);
   current.socket.message(jpegPacket(0));
   current.socket.message(bye(2));
   assert.equal(current.socket.closeCount, 0);
@@ -593,17 +606,48 @@ test('allows a recording gap beyond the live timeout and preserves completion or
   assert.deepEqual(current.ended, [false]);
 });
 
+test('a recording without a first image times out even if decoding is attempted', async (t) => {
+  useClock(t);
+  const { renderer, errors, drawings } = setupRenderer(createCanvas(), false);
+  renderer.start();
+  t.mock.timers.tick(20000);
+  renderer.push(frame(0));
+  decodes[0].reject(new Error('invalid JPEG'));
+  await nextTask();
+  t.mock.timers.tick(9999);
+  assert.deepEqual(errors, []);
+  t.mock.timers.tick(1);
+  assert.match(errors[0].message, /presentation timed out/);
+  assert.deepEqual(drawings, []);
+});
+
+test('a recording that never receives RTP fails at the startup deadline', async (t) => {
+  useClock(t);
+  t.mock.method(console, 'error', () => {});
+  const current = start({ ...urls, url: urls.url + '&recordingid=test' }, true);
+  await play(current.socket);
+  current.socket.message(bye(2));
+  assert.deepEqual(current.ended, []);
+  t.mock.timers.tick(30000);
+  assert.deepEqual(current.ended, [false]);
+  assert.equal(current.socket.closeCount, 1);
+});
+
 test('a stalled recording decode times out and cannot draw after failure', async (t) => {
   useClock(t);
   const { renderer, errors, drawings } = setupRenderer(createCanvas(), false);
   renderer.start();
+  renderer.push(frame(0));
+  await resolveDecode(0);
   t.mock.timers.tick(60000);
   assert.deepEqual(errors, []);
-  renderer.push(frame(0));
+  renderer.push(frame(90 * 90000));
+  t.mock.timers.tick(30000);
+  assert.equal(decodes.length, 2);
   t.mock.timers.tick(30000);
   assert.match(errors[0].message, /presentation timed out/);
-  await resolveDecode(0);
-  assert.deepEqual(drawings, []);
+  await resolveDecode(1);
+  assert.equal(drawings.length, 1);
 });
 
 test('stopping cancels the live progress deadline', (t) => {
