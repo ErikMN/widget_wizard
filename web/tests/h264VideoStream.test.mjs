@@ -59,17 +59,25 @@ class TestBuffer extends EventTarget {
 class TestSource extends EventTarget {
   readyState = 'closed';
   buffer = new TestBuffer();
-  static isTypeSupported(type) { return type.startsWith('video/mp4; codecs="avc1.'); }
+  audioBuffer = new TestBuffer();
+  static isTypeSupported(type) {
+    return type.startsWith('video/mp4; codecs="avc1.') || type === 'audio/mp4; codecs="mp4a.40.2"';
+  }
   open() {
     this.readyState = 'open';
     this.dispatchEvent(new Event('sourceopen'));
   }
   addSourceBuffer(type) {
+    if (type.startsWith('audio/')) {
+      this.audioMime = type;
+      return this.audioBuffer;
+    }
     this.mime = type;
     return this.buffer;
   }
   endOfStream() {
     assert.equal(this.buffer.updating, false);
+    assert.equal(this.audioBuffer.updating, false);
     this.readyState = 'ended';
   }
 }
@@ -85,7 +93,7 @@ const urls = {
   websocketUrl: 'wss://camera/rtsp-over-websocket',
   tokenUrl: 'https://camera/axis-cgi/rtspwssession.cgi'
 };
-const setup = () => {
+const setup = (audio = false) => {
   let socket;
   let source;
   const ended = [];
@@ -96,7 +104,8 @@ const setup = () => {
   globalThis.MediaSource = TestSource;
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
-  const stop = startH264VideoStream(video, urls, 0, (retry) => ended.push(retry));
+  const stop = startH264VideoStream(video, urls, 0, (retry) => ended.push(retry),
+    audio ? { audio: true } : undefined);
   stops.push(stop);
   return { socket, source, video, ended, stop };
 };
@@ -109,7 +118,7 @@ const reply = (socket, headers = {}, body = '') => {
     Object.entries(fields).map(([name, value]) => name + ': ' + value + '\r\n').join('') +
     '\r\n' + body));
 };
-const play = async (stream) => {
+const play = async (stream, audio = false) => {
   const { socket, source } = stream;
   source.open();
   socket.open();
@@ -117,9 +126,18 @@ const play = async (stream) => {
   reply(socket);
   reply(socket, { 'Content-Type': 'application/sdp' }, [
     'v=0', 'a=control:*', 'm=video 0 RTP/AVP 96', 'a=control:video',
-    'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1'
+    'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1',
+    ...(audio ? [
+      'm=audio 0 RTP/AVP 97', 'a=control:audio', 'a=rtpmap:97 MPEG4-GENERIC/48000/1',
+      'a=fmtp:97 streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
+        'sizelength=13;indexlength=3;indexdeltalength=3'
+    ] : [])
   ].join('\r\n'));
   reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=2-3' });
+  if (audio) {
+    assert.equal(socket.sent.at(-1).method, 'SETUP');
+    reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=6-7' });
+  }
   reply(socket);
 };
 const interleave = (channel, payload) => {
@@ -221,4 +239,227 @@ test('keeps the RTSP session open after a timing error and resumes at an IDR', a
   assert.deepEqual(stream.ended, []);
   assert.deepEqual(buffer.chunks.map((chunk) => String.fromCharCode(...chunk.subarray(4, 8))),
     ['ftyp', 'moof']);
+});
+
+const sendAudio = (socket, timestamp, sequence, ssrc = 2, marker = true) => {
+  const payload = Uint8Array.of(0, 16, 0, marker ? 16 : 32, 1, 2);
+  const packet = new Uint8Array(12 + payload.length);
+  const view = new DataView(packet.buffer);
+  packet[0] = 0x80;
+  packet[1] = 97 | (marker ? 0x80 : 0);
+  view.setUint16(2, sequence);
+  view.setUint32(4, timestamp);
+  view.setUint32(8, ssrc);
+  packet.set(payload, 12);
+  socket.message(interleave(6, packet));
+};
+const sendReport = (socket, channel, ssrc, timestamp, fraction = 0) => {
+  const packet = new Uint8Array(28);
+  packet.set([0x80, 200, 0, 6]);
+  const view = new DataView(packet.buffer);
+  view.setUint32(4, ssrc);
+  view.setUint32(8, 100);
+  view.setUint32(12, fraction);
+  view.setUint32(16, timestamp);
+  socket.message(interleave(channel, packet));
+};
+const goodbye = (socket, channel, ssrc) => {
+  const packet = new Uint8Array(8);
+  packet.set([0x81, 203, 0, 1]);
+  new DataView(packet.buffer).setUint32(4, ssrc);
+  socket.message(interleave(channel, packet));
+};
+const drain = (source) => {
+  while (source.buffer.updating || source.audioBuffer.updating) {
+    if (source.buffer.updating) source.buffer.complete();
+    else source.audioBuffer.complete();
+  }
+};
+const decodeTimes = (buffer) => buffer.chunks.slice(1).map((chunk) =>
+  new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength).getBigUint64(60));
+
+test('negotiates separate AAC and AVC tracks and waits for matching sender reports', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  assert.deepEqual(stream.socket.sent.map((message) => message.method),
+    ['OPTIONS', 'DESCRIBE', 'SETUP', 'SETUP', 'PLAY']);
+  sendReport(stream.socket, 7, 2, 42, 0x40000000);
+  sendAudio(stream.socket, 42, 1);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  assert.deepEqual(stream.source.buffer.chunks, []);
+  assert.deepEqual(stream.source.audioBuffer.chunks, []);
+  sendReport(stream.socket, 3, 9, 100);
+  assert.deepEqual(stream.source.buffer.chunks, []);
+  sendReport(stream.socket, 3, 1, 100);
+  drain(stream.source);
+  assert.equal(stream.source.audioMime, 'audio/mp4; codecs="mp4a.40.2"');
+  assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+  assert.deepEqual(decodeTimes(stream.source.audioBuffer), [12000n]);
+  assert.deepEqual(stream.ended, []);
+});
+
+test('keeps the session until both selected sources say goodbye', async () => {
+  for (const audioFirst of [true, false]) {
+    const stream = setup(true);
+    await play(stream, true);
+    sendReport(stream.socket, 3, 1, 100);
+    sendReport(stream.socket, 7, 2, 42);
+    sendAudio(stream.socket, 42, 1);
+    let sequence = sendPicture(stream.socket, 0, 100, 1);
+    sequence = sendPicture(stream.socket, 1, 9100, sequence);
+    goodbye(stream.socket, 7, 9);
+    assert.equal(stream.socket.readyState, TestSocket.OPEN);
+    if (audioFirst) {
+      goodbye(stream.socket, 7, 2);
+      assert.equal(stream.socket.readyState, TestSocket.OPEN);
+      sendPicture(stream.socket, ['Cw=='], 9100, sequence);
+      goodbye(stream.socket, 3, 1);
+    } else {
+      sendPicture(stream.socket, ['Cw=='], 9100, sequence);
+      goodbye(stream.socket, 3, 1);
+      assert.equal(stream.socket.readyState, TestSocket.OPEN);
+      sendAudio(stream.socket, 1066, 2);
+      goodbye(stream.socket, 7, 2);
+    }
+    assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+    drain(stream.source);
+    assert.deepEqual(decodeTimes(stream.source.buffer), [0n, 9000n]);
+    assert.deepEqual(decodeTimes(stream.source.audioBuffer), audioFirst ? [0n] : [0n, 1024n]);
+    assert.equal(stream.source.readyState, 'ended');
+    stream.video.dispatchEvent(new Event('ended'));
+    assert.deepEqual(stream.ended, [true]);
+  }
+});
+
+test('rejects a changed audio source even before an access unit is complete', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  sendAudio(stream.socket, 42, 1, 2, false);
+  sendAudio(stream.socket, 42, 2, 3);
+  assert.deepEqual(stream.ended, [false]);
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.equal(stream.video.src, undefined);
+});
+
+test('fails explicit audio selection when SDP has no supported audio track', async () => {
+  const stream = setup(true);
+  stream.source.open();
+  stream.socket.open();
+  await new Promise((resolve) => setImmediate(resolve));
+  reply(stream.socket);
+  reply(stream.socket, { 'Content-Type': 'application/sdp' }, [
+    'v=0', 'a=control:*', 'm=video 0 RTP/AVP 96', 'a=control:video',
+    'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1',
+    'm=audio 0 RTP/AVP 0', 'a=control:audio'
+  ].join('\r\n'));
+  assert.deepEqual(stream.ended, [false]);
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.deepEqual(stream.socket.sent.map((message) => message.method), ['OPTIONS', 'DESCRIBE']);
+});
+
+test('fails completion when selected tracks lack synchronization reports', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  sendAudio(stream.socket, 42, 1);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  goodbye(stream.socket, 3, 1);
+  goodbye(stream.socket, 7, 2);
+  assert.deepEqual(stream.ended, [false]);
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.deepEqual(stream.source.buffer.chunks, []);
+  assert.deepEqual(stream.source.audioBuffer.chunks, []);
+});
+
+test('retains matching sender reports while the first timed samples are still pending', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  sendReport(stream.socket, 3, 1, 100);
+  sendReport(stream.socket, 7, 2, 42);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sendAudio(stream.socket, 42, 1, 2, false);
+  sendReport(stream.socket, 3, 9, 100);
+  sendReport(stream.socket, 7, 9, 42);
+  /* Complete the fragmented AAC access unit with its original size. */
+  const packet = new Uint8Array(18);
+  packet.set([0x80, 0x80 | 97]);
+  const view = new DataView(packet.buffer);
+  view.setUint16(2, 2);
+  view.setUint32(4, 42);
+  view.setUint32(8, 2);
+  packet.set([0, 16, 0, 32, 3, 4], 12);
+  stream.socket.message(interleave(6, packet));
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  drain(stream.source);
+  assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+  assert.deepEqual(decodeTimes(stream.source.audioBuffer), [0n]);
+  assert.deepEqual(stream.ended, []);
+});
+
+test('fails immediately if a selected source ends without a usable synchronization anchor', async () => {
+  for (const missingSample of [true, false]) {
+    const stream = setup(true);
+    await play(stream, true);
+    if (missingSample) {
+      sendReport(stream.socket, 7, 2, 42);
+      sendAudio(stream.socket, 42, 1, 2, false);
+    } else {
+      sendAudio(stream.socket, 42, 1);
+    }
+    goodbye(stream.socket, 7, 2);
+    assert.deepEqual(stream.ended, [false]);
+    assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+    assert.equal(stream.video.src, undefined);
+    assert.deepEqual(stream.source.audioBuffer.chunks, []);
+  }
+
+  const stream = setup(true);
+  await play(stream, true);
+  sendReport(stream.socket, 3, 1, 100);
+  sendPicture(stream.socket, 0, 100, 1);
+  goodbye(stream.socket, 3, 1);
+  assert.deepEqual(stream.ended, [false]);
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.equal(stream.video.src, undefined);
+});
+
+test('allows audio to end with its anchor while video is still awaiting synchronization', async () => {
+  const stream = setup(true);
+  await play(stream, true);
+  sendReport(stream.socket, 7, 2, 42);
+  sendAudio(stream.socket, 42, 1);
+  goodbye(stream.socket, 7, 2);
+  assert.equal(stream.socket.readyState, TestSocket.OPEN);
+  assert.deepEqual(stream.ended, []);
+  sendReport(stream.socket, 3, 1, 100);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, ['Cw=='], 9100, sequence);
+  goodbye(stream.socket, 3, 1);
+  drain(stream.source);
+  assert.deepEqual(decodeTimes(stream.source.buffer), [0n, 9000n]);
+  assert.deepEqual(decodeTimes(stream.source.audioBuffer), [0n]);
+  assert.equal(stream.source.readyState, 'ended');
+  stream.video.dispatchEvent(new Event('ended'));
+  assert.deepEqual(stream.ended, [true]);
+});
+
+test('times out missing synchronization reports and cancels the session', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stream = setup(true);
+  await play(stream, true);
+  sendAudio(stream.socket, 42, 1);
+  t.mock.timers.tick(29999);
+  assert.deepEqual(stream.ended, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(stream.ended, [false]);
+  assert.equal(stream.socket.readyState, TestSocket.CLOSED);
+  assert.equal(stream.video.src, undefined);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(stream.ended, [false]);
 });
