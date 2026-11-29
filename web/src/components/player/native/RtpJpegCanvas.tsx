@@ -11,13 +11,14 @@ import type { StreamUrls } from './streamUrls';
 interface RtpJpegCanvasProps {
   readonly urls?: Extract<StreamUrls, { transport: 'rtsp' }>;
   readonly offset: number;
+  readonly autoRetry?: boolean;
   readonly onPlaying: (properties: PlaybackProperties) => void;
   readonly onEnded: (retry: boolean) => void;
 }
 
 /* The canvas belongs to one playback request, just like the HTTP elements. */
 export const RtpJpegCanvas = forwardRef<HTMLCanvasElement, RtpJpegCanvasProps>(
-  ({ urls, offset, onPlaying, onEnded }, ref) => {
+  ({ urls, offset, autoRetry = false, onPlaying, onEnded }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     useImperativeHandle(ref, () => canvasRef.current!, []);
     const url = urls?.url;
@@ -34,9 +35,10 @@ export const RtpJpegCanvas = forwardRef<HTMLCanvasElement, RtpJpegCanvasProps>(
         { url, websocketUrl, tokenUrl },
         offset,
         onPlaying,
-        onEnded
+        onEnded,
+        autoRetry
       );
-    }, [url, websocketUrl, tokenUrl, offset, onPlaying, onEnded]);
+    }, [url, websocketUrl, tokenUrl, offset, autoRetry, onPlaying, onEnded]);
 
     return (
       <canvas

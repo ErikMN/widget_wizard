@@ -21,7 +21,8 @@ export const startJpegStream = (
   },
   offset: number,
   onPlaying: (properties: PlaybackProperties) => void,
-  onEnded: (retry: boolean) => void
+  onEnded: (retry: boolean) => void,
+  autoRetry = false
 ): (() => void) => {
   let stopped = false;
   let width = 0;
@@ -127,6 +128,6 @@ export const startJpegStream = (
       }
     },
     onEnded: fail
-  });
+  }, { retryUnavailable: autoRetry });
   return stop;
 };
