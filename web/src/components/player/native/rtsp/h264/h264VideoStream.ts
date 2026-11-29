@@ -21,6 +21,7 @@ import { createH264AccessUnitAssembler, type H264AccessUnit } from './h264Access
 import { parseH264Format, type H264Format } from './h264Format';
 import { createH264TrackTimeline, H264TimingError, type H264TrackSample } from './h264TrackTiming';
 import { H264_CLOCK_RATE } from './h264Timing';
+import { createH264Metrics, type H264Metrics } from './h264Metrics';
 
 export const startH264VideoStream = (
   video: HTMLVideoElement,
@@ -31,11 +32,13 @@ export const startH264VideoStream = (
     readonly audio: boolean;
     readonly recording?: boolean;
     readonly onRecordingClock?: (clock: RecordingClock) => void;
+    readonly onMetrics?: (metrics: H264Metrics) => void;
   }
 ): (() => void) => {
   const timeline = createH264TrackTimeline();
   const withAudio = options?.audio === true;
   const muxer = createAvcMuxer();
+  const metrics = options?.onMetrics ? createH264Metrics() : undefined;
   let audioFormat: AacFormat | undefined;
   let audioDepacketizer: ReturnType<typeof createAacDepacketizer> | undefined;
   let audioTimeline: ReturnType<typeof createAacTrackTimeline> | undefined;
@@ -142,6 +145,12 @@ export const startH264VideoStream = (
         firstPictureTimestamp = sample.unit.timestamp;
       }
       appendSegments(sync ? sync.pushVideo(sample) : muxer.push(sample));
+      if (!stopped && metrics) {
+        const update = metrics.push(sample);
+        if (update) {
+          options?.onMetrics?.(update);
+        }
+      }
     }
   };
 

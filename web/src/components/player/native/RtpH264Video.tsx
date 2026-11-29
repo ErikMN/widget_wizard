@@ -5,7 +5,7 @@ import React, {
   useRef
 } from 'react';
 import { startH264VideoStream } from './rtsp/h264/h264VideoStream';
-import type { PlaybackProperties, PlaybackTimeline } from './types';
+import type { PlaybackProperties, PlaybackTimeline, StreamMetrics } from './types';
 import type { RecordingClock } from './rtsp/recordingClock';
 import type { StreamUrls } from './streamUrls';
 
@@ -39,6 +39,8 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       let height = 0;
       let timeline: PlaybackTimeline | undefined;
       let reportedTimeline: PlaybackTimeline | undefined;
+      let metrics: StreamMetrics = {};
+      const readMetrics = () => metrics;
       const report = () => {
         if (ended || !playing || !video.videoWidth || !video.videoHeight ||
             (width === video.videoWidth && height === video.videoHeight &&
@@ -49,7 +51,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         height = video.videoHeight;
         reportedTimeline = timeline;
         onPlaying({
-          el: video, width, height,
+          el: video, width, height, readMetrics,
           ...(audio ? { volume: video.muted ? 0 : video.volume } : {}),
           ...(timeline ? { timeline } : {})
         });
@@ -60,6 +62,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       };
       const detach = () => {
         ended = true;
+        metrics = {};
         video.removeEventListener('playing', onVideoPlaying);
         video.removeEventListener('resize', report);
       };
@@ -90,7 +93,15 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       };
       const stop = startH264VideoStream(
         video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
-        { audio, recording, onRecordingClock: recording ? onRecordingClock : undefined }
+        {
+          audio, recording,
+          onRecordingClock: recording ? onRecordingClock : undefined,
+          onMetrics: (update) => {
+            if (!ended) {
+              metrics = update;
+            }
+          }
+        }
       );
       return () => {
         detach();
