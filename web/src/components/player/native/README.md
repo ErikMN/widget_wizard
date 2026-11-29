@@ -35,8 +35,8 @@ requests explicitly set `audio=1` or `audio=0` unless the caller
 already supplied an audio parameter. This avoids depending on the
 device default. Explicit `audio=1` also selects audio without the
 second flag; `audio=0` keeps video-only playback.
-The existing volume slider becomes available when playback starts.
-Each new stream starts muted to allow autoplay.
+When an audio track is selected, the volume slider becomes available.
+The video starts muted to allow autoplay, then attempts to restore the preferred volume.
 Recording playback and native measurements need device validation.
 Unset both variables for normal
 playback and release builds.
@@ -117,9 +117,21 @@ invalidates previous playback properties.
 requests and retains the last known aspect ratio while a stream starts.
 
 Playback reports contain the media element and its intrinsic dimensions.
-An optional initial volume enables the audio controls. The optional
-timeline supplies recording range bounds and a reader for current time,
-in seconds relative to the range start. Optional metrics are read from
+An optional initial volume enables the audio controls.
+Save the user's volume and mute preferences independently of the active
+request. Restore them when audio is available, including after refresh
+or reload. Default to 100 percent volume and unmuted when no preference
+has been saved. Muting preserves the slider position. Moving the slider
+unmutes at the selected volume; unmuting from zero restores full volume.
+If the browser refuses audible autoplay, resume muted without changing
+either preference. The speaker button remains available and reflects
+the muted state, including browser-imposed mute. Clicking it or changing
+the slider attempts to enable audio during user interaction.
+Stream statistics report zero volume while muted.
+See [Chrome autoplay policy](https://developer.chrome.com/blog/autoplay)
+and [HTMLMediaElement.play](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play).
+The optional timeline supplies recording range bounds and a reader for
+current time, in seconds relative to the range start. Optional metrics are read from
 the active stream when the statistics panel samples them. HTTP images
 report dimensions only. HTTP MP4 also reports an open-ended media
 timeline. Neither supplies a placeholder volume.
