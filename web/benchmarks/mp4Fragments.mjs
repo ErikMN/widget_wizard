@@ -11,25 +11,42 @@ const server = await createServer({
   server: { middlewareMode: true, ws: false, hmr: false }
 });
 try {
-  const { createSampleFragment } = await server.ssrLoadModule(
-    '/src/components/player/native/mp4/mp4SampleFragment.ts'
+  const { createAvcMediaSegment } = await server.ssrLoadModule(
+    '/src/components/player/native/mp4/avcMediaSegment.ts'
   );
-  const { box } = await server.ssrLoadModule(
-    '/src/components/player/native/mp4/mp4Boxes.ts'
+  const { createAacMediaSegment } = await server.ssrLoadModule(
+    '/src/components/player/native/mp4/aacMediaSegment.ts'
   );
 
   const results = [];
   for (const { name, bytes, count, audio } of workloads) {
-    const mdat = box('mdat', new Uint8Array(bytes).fill(0x5a));
-    const duration = audio ? 1024 : 3000;
+    let generate;
+    if (audio) {
+      const unit = {
+        data: new Uint8Array(bytes).fill(0x5a),
+        duration: 1024
+      };
+      generate = (i) => createAacMediaSegment(unit, i + 1, BigInt(i) * 1024n);
+    } else {
+      const nalUnits = Array.from({ length: 4 }, () => {
+        const nal = new Uint8Array(bytes / 4).fill(0x5a);
+        nal[0] = 0x41;
+        return nal;
+      });
+      const samples = [0, 3000, -3000].map((compositionOffset) => ({
+        unit: { isIdr: false, nalUnits },
+        decodeTimestamp: 90000,
+        presentationTimestamp: 90000 + compositionOffset,
+        compositionOffset,
+        duration: 3000
+      }));
+      generate = (i) => createAvcMediaSegment(samples[i % samples.length], i + 1, 0);
+    }
+
     const run = () => {
       let checksum = 0;
       for (let i = 0; i < count; i++) {
-        const fragment = createSampleFragment(
-          audio ? 2 : 1, i + 1, BigInt(i) * BigInt(duration), duration,
-          audio || i % 30 === 0 ? 0x02000000 : 0x01010000,
-          mdat, audio ? undefined : [0, 3000, -3000][i % 3]
-        );
+        const fragment = generate(i);
         checksum += fragment.length + fragment[fragment.length - 1];
       }
       return checksum;
