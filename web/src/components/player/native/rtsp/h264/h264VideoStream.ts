@@ -8,6 +8,7 @@
  */
 import { createAvcMuxer, type Mp4Segment } from '../../mp4/avcMuxer';
 import { createAacDepacketizer } from '../aac/aacDepacketizer';
+import { createAacMetrics } from '../aac/aacMetrics';
 import { parseAacFormat, type AacFormat } from '../aac/aacFormat';
 import { createAacTrackTimeline } from '../aac/aacTrackTiming';
 import { AvSyncStartupLimitError, createAvSync } from '../avSync';
@@ -35,6 +36,7 @@ interface H264StreamOptions {
   readonly onRecordingClock?: (clock: RecordingClock) => void;
   readonly onMetrics?: (metrics: H264Metrics) => void;
   readonly onTransportMetrics?: (read: () => StreamMetrics) => void;
+  readonly onAudioMetrics?: (read: () => StreamMetrics) => void;
 }
 
 const startH264Attempt = (
@@ -51,6 +53,7 @@ const startH264Attempt = (
   const transport = createRtpMetrics();
   options?.onTransportMetrics?.(transport.read);
   let audioFormat: AacFormat | undefined;
+  let audioMetrics: ReturnType<typeof createAacMetrics> | undefined;
   let audioDepacketizer: ReturnType<typeof createAacDepacketizer> | undefined;
   let audioTimeline: ReturnType<typeof createAacTrackTimeline> | undefined;
   let sync: ReturnType<typeof createAvSync> | undefined;
@@ -320,6 +323,8 @@ const startH264Attempt = (
         }
         assembler = createH264AccessUnitAssembler(payload.payloadType, format);
         if (audioFormat) {
+          audioMetrics = createAacMetrics(audioFormat);
+          options?.onAudioMetrics?.(audioMetrics.read);
           audioDepacketizer = createAacDepacketizer(audioFormat);
           audioTimeline = createAacTrackTimeline(audioFormat);
           sync = createAvSync(audioFormat);
@@ -364,7 +369,9 @@ const startH264Attempt = (
               if (stopped) {
                 break;
               }
-              appendSegments(sync.pushAudio(audioTimeline.push(unit)));
+              const sample = audioTimeline.push(unit);
+              audioMetrics?.push(unit);
+              appendSegments(sync.pushAudio(sample));
             }
           } else {
             if (!assembler || packet.payloadType !== payload?.payloadType) {

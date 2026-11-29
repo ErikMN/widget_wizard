@@ -642,7 +642,9 @@ test('measures complete timed video samples without counting audio or RTP packet
     }
     sendPicture(stream.socket, 0, 99100, sequence);
     drain(stream.source);
-    assert.deepEqual(stream.metrics[0], { encoding: 'H.264 (avc1.42c00a)' });
+    assert.deepEqual(stream.metrics[0], {
+      encoding: 'H.264 (avc1.42c00a)', videoProfile: 'Baseline', videoLevel: '1.0'
+    });
     assert.equal(stream.metrics.at(-1).frameRate, 10);
     assert.ok(stream.metrics.at(-1).bitrate > 0);
     assert.deepEqual(stream.ended, []);
