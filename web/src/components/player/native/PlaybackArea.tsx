@@ -121,6 +121,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
           ref={ref as React.Ref<HTMLVideoElement>}
           urls={urls?.transport === 'rtsp' ? urls : undefined}
           audio={audio}
+          recording={parameters.recordingid !== undefined}
           offset={offset}
           onPlaying={onPlaying}
           onEnded={onEnded}

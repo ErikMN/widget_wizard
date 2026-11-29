@@ -36,8 +36,8 @@ already supplied an audio parameter. This avoids depending on the
 device default. Explicit `audio=1` also selects audio without the
 second flag; `audio=0` keeps video-only playback.
 The existing volume slider becomes available when playback starts.
-Each new stream starts muted to allow autoplay. Recording controls
-and metrics remain separate work. Unset both variables for normal
+Each new stream starts muted to allow autoplay.
+Recording playback needs device validation; metrics remain separate work. Unset both variables for normal
 playback and release builds.
 `legacyPlaybackProperties.ts` adapts its reports to the player's own
 `PlaybackProperties` type. The rest of the player does not access the
@@ -89,10 +89,21 @@ ambiguous or unsupported metadata does not establish a mapping.
 A numeric open-ended range alone does not distinguish live playback
 from a recording.
 
-This helper is independent of transport and MediaSource. The playback
-pipeline and controls do not consume it yet. A later step will expose
-the mapped current and buffered positions and use a fresh session
-when seeking. See [RFC 2326](https://www.rfc-editor.org/rfc/rfc2326.html)
+This helper is independent of transport and MediaSource.
+The H.264 pipeline uses the selected video control URI and the first
+emitted IDR, including when synchronized output starts on an audio
+packet or sender report. It reports the resulting clock once, before
+submitting the first media batch. Missing metadata does not prevent
+playback and does not create a guessed recording timeline.
+The application requests this clock for VAPIX `recordingid` requests,
+not for live streams. Current and buffered positions use the same
+mapping relative to the returned range start. A seek replaces the
+request and creates a fresh session, timeline and sink.
+The controls require a known timeline and finite positive duration
+before seeking or displaying seek timestamps. Playback reports retain
+a single recording clock, including if it arrives after playback starts.
+Actual recording playback still needs device testing.
+See [RFC 2326](https://www.rfc-editor.org/rfc/rfc2326.html)
 (sections 3.2, 3.6 and 12.33), [RFC 3986 section 3.2.2](https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2)
 and [VAPIX recording playback](https://developer.axis.com/vapix/network-video/edge-storage-api/).
 

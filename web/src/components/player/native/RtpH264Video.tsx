@@ -5,20 +5,22 @@ import React, {
   useRef
 } from 'react';
 import { startH264VideoStream } from './rtsp/h264/h264VideoStream';
-import type { PlaybackProperties } from './types';
+import type { PlaybackProperties, PlaybackTimeline } from './types';
+import type { RecordingClock } from './rtsp/recordingClock';
 import type { StreamUrls } from './streamUrls';
 
 interface RtpH264VideoProps {
   readonly urls?: Extract<StreamUrls, { transport: 'rtsp' }>;
   readonly offset: number;
   readonly audio?: boolean;
+  readonly recording?: boolean;
   readonly onPlaying: (properties: PlaybackProperties) => void;
   readonly onEnded: (retry: boolean) => void;
 }
 
 /* The video belongs to one playback request. */
 export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
-  ({ urls, offset, audio = false, onPlaying, onEnded }, ref) => {
+  ({ urls, offset, audio = false, recording = false, onPlaying, onEnded }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useImperativeHandle(ref, () => videoRef.current!, []);
     const url = urls?.url;
@@ -35,16 +37,21 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       let playing = false;
       let width = 0;
       let height = 0;
+      let timeline: PlaybackTimeline | undefined;
+      let reportedTimeline: PlaybackTimeline | undefined;
       const report = () => {
         if (ended || !playing || !video.videoWidth || !video.videoHeight ||
-            (width === video.videoWidth && height === video.videoHeight)) {
+            (width === video.videoWidth && height === video.videoHeight &&
+              timeline === reportedTimeline)) {
           return;
         }
         width = video.videoWidth;
         height = video.videoHeight;
+        reportedTimeline = timeline;
         onPlaying({
           el: video, width, height,
-          ...(audio ? { volume: video.muted ? 0 : video.volume } : {})
+          ...(audio ? { volume: video.muted ? 0 : video.volume } : {}),
+          ...(timeline ? { timeline } : {})
         });
       };
       const onVideoPlaying = () => {
@@ -64,14 +71,32 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       };
       video.addEventListener('playing', onVideoPlaying);
       video.addEventListener('resize', report);
+      const onRecordingClock = ({ range, mediaOrigin }: RecordingClock) => {
+        if (ended || timeline) {
+          return;
+        }
+        const elapsed = (mediaTime: number) =>
+          Math.max(0, mediaOrigin + mediaTime) - range.start;
+        timeline = {
+          start: range.start,
+          end: range.end,
+          readCurrentTime: () => elapsed(video.currentTime),
+          readBufferedTime: () => {
+            const ranges = video.buffered;
+            return ranges.length ? elapsed(ranges.end(ranges.length - 1)) : undefined;
+          }
+        };
+        report();
+      };
       const stop = startH264VideoStream(
-        video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded, { audio }
+        video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
+        { audio, onRecordingClock: recording ? onRecordingClock : undefined }
       );
       return () => {
         detach();
         stop();
       };
-    }, [url, websocketUrl, tokenUrl, offset, audio, onPlaying, onEnded]);
+    }, [url, websocketUrl, tokenUrl, offset, audio, recording, onPlaying, onEnded]);
 
     return (
       <video

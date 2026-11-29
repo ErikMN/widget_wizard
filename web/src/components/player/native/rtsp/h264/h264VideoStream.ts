@@ -4,7 +4,7 @@
  * timing and append fragmented MP4 to the browser. The session owns
  * protocol control; the sink owns MediaSource and its append queue.
  * Optional AAC uses sender reports and separate MediaSource buffers.
- * Recording timeline integration remains separate work.
+ * Recording positions are mapped from the negotiated PLAY response.
  */
 import { createAvcMuxer, type Mp4Segment } from '../../mp4/avcMuxer';
 import { createAacDepacketizer } from '../aac/aacDepacketizer';
@@ -15,6 +15,7 @@ import { createMp4Sink } from '../../mp4/mp4Sink';
 import { parseRtpPacket } from '../rtp';
 import { parseRtcpPackets } from '../rtcp';
 import { startRtspSession } from '../rtspSession';
+import { readRecordingAnchor, recordingMediaOrigin, type RecordingAnchor, type RecordingClock } from '../recordingClock';
 import type { SdpDescription, SdpPayload, SdpTrack } from '../sdp';
 import { createH264AccessUnitAssembler, type H264AccessUnit } from './h264AccessUnit';
 import { parseH264Format, type H264Format } from './h264Format';
@@ -26,7 +27,10 @@ export const startH264VideoStream = (
   urls: { readonly url: string; readonly websocketUrl: string; readonly tokenUrl: string },
   offset: number,
   onEnded: (retry: boolean) => void,
-  options?: { readonly audio: boolean }
+  options?: {
+    readonly audio: boolean;
+    readonly onRecordingClock?: (clock: RecordingClock) => void;
+  }
 ): (() => void) => {
   const timeline = createH264TrackTimeline();
   const withAudio = options?.audio === true;
@@ -35,6 +39,9 @@ export const startH264VideoStream = (
   let audioDepacketizer: ReturnType<typeof createAacDepacketizer> | undefined;
   let audioTimeline: ReturnType<typeof createAacTrackTimeline> | undefined;
   let sync: ReturnType<typeof createAvSync> | undefined;
+  let videoControlUri: string | undefined;
+  let recordingAnchor: RecordingAnchor | undefined;
+  let firstPictureTimestamp: number | undefined;
   let payload: SdpPayload | undefined;
   let format: H264Format | undefined;
   let assembler: ReturnType<typeof createH264AccessUnitAssembler> | undefined;
@@ -98,7 +105,29 @@ export const startH264VideoStream = (
   };
 
   const appendSegments = (segments: readonly Mp4Segment[]) => {
-    if (!stopped && segments.length) {
+    if (stopped || !segments.length) {
+      return;
+    }
+    /* Both muxer modes emit the first IDR before other media.
+     * In synchronized mode this can happen during an audio packet
+     * or sender report, after the first video sample was retained.
+     */
+    if (recordingAnchor && firstPictureTimestamp !== undefined) {
+      const first = segments.find((segment) =>
+        !segment.initialization && segment.track !== 'audio');
+      if (first?.randomAccessTime !== undefined) {
+        const range = recordingAnchor.range;
+        const mediaOrigin = recordingMediaOrigin(
+          recordingAnchor, firstPictureTimestamp, first.randomAccessTime, H264_CLOCK_RATE
+        );
+        recordingAnchor = undefined;
+        firstPictureTimestamp = undefined;
+        if (mediaOrigin !== undefined) {
+          options?.onRecordingClock?.({ range, mediaOrigin });
+        }
+      }
+    }
+    if (!stopped) {
       sink?.push(segments);
     }
   };
@@ -107,6 +136,9 @@ export const startH264VideoStream = (
     for (const sample of samples) {
       if (stopped) {
         break;
+      }
+      if (recordingAnchor && firstPictureTimestamp === undefined) {
+        firstPictureTimestamp = sample.unit.timestamp;
       }
       appendSegments(sync ? sync.pushVideo(sample) : muxer.push(sample));
     }
@@ -225,6 +257,7 @@ export const startH264VideoStream = (
               continue;
             }
             payload = entry;
+            videoControlUri = track.controlUri;
             return withAudio ? [track, selectAudio(description)] : [track];
           }
         }
@@ -245,7 +278,12 @@ export const startH264VideoStream = (
         }
       },
       /* Neither a live nor a recording stream should stall indefinitely. */
-      onPlay: armDeadline,
+      onPlay: (range, rtpInfo) => {
+        if (options?.onRecordingClock && videoControlUri) {
+          recordingAnchor = readRecordingAnchor(range, rtpInfo, videoControlUri);
+        }
+        armDeadline();
+      },
       onPacket: (track, kind, data) => {
         if (stopped || finishing) {
           return;

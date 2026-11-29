@@ -14,6 +14,12 @@ export interface RecordingAnchor {
   readonly rtpTimestamp: number;
 }
 
+/* NPT at media time zero, with the range returned by PLAY. */
+export interface RecordingClock {
+  readonly range: NptRange;
+  readonly mediaOrigin: number;
+}
+
 const readNpt = (value: string): number | undefined => {
   const seconds = /^\d+(?:\.\d*)?$/.test(value);
   const clock = /^(\d+):([0-5]?\d):([0-5]?\d(?:\.\d*)?)$/.exec(value);

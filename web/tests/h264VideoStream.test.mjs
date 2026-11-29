@@ -93,10 +93,11 @@ const urls = {
   websocketUrl: 'wss://camera/rtsp-over-websocket',
   tokenUrl: 'https://camera/axis-cgi/rtspwssession.cgi'
 };
-const setup = (audio = false) => {
+const setup = (audio = false, recording = false, offset = 0) => {
   let socket;
   let source;
   const ended = [];
+  const clocks = [];
   const video = new TestVideo();
   globalThis.WebSocket = class extends TestSocket {
     constructor() { super(); socket = this; }
@@ -104,10 +105,11 @@ const setup = (audio = false) => {
   globalThis.MediaSource = TestSource;
   URL.createObjectURL = (value) => { source = value; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
-  const stop = startH264VideoStream(video, urls, 0, (retry) => ended.push(retry),
-    audio ? { audio: true } : undefined);
+  const stop = startH264VideoStream(video, urls, offset, (retry) => ended.push(retry),
+    audio || recording ? { audio, onRecordingClock: recording ? (clock) => clocks.push(clock) : undefined }
+      : undefined);
   stops.push(stop);
-  return { socket, source, video, ended, stop };
+  return { socket, source, video, ended, clocks, stop };
 };
 const encoder = new TextEncoder();
 const reply = (socket, headers = {}, body = '') => {
@@ -118,7 +120,7 @@ const reply = (socket, headers = {}, body = '') => {
     Object.entries(fields).map(([name, value]) => name + ': ' + value + '\r\n').join('') +
     '\r\n' + body));
 };
-const play = async (stream, audio = false) => {
+const play = async (stream, audio = false, headers = {}) => {
   const { socket, source } = stream;
   source.open();
   socket.open();
@@ -138,7 +140,7 @@ const play = async (stream, audio = false) => {
     assert.equal(socket.sent.at(-1).method, 'SETUP');
     reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=6-7' });
   }
-  reply(socket);
+  reply(socket, headers);
 };
 const interleave = (channel, payload) => {
   const data = new Uint8Array(payload.length + 4);
@@ -462,4 +464,60 @@ test('times out missing synchronization reports and cancels the session', async 
   assert.equal(stream.video.src, undefined);
   t.mock.timers.tick(60000);
   assert.deepEqual(stream.ended, [false]);
+});
+
+const recordingHeaders = {
+  Range: 'npt=8-20',
+  'RTP-Info': 'url=rtsp://camera/axis-media/video;seq=1;rtptime=100'
+};
+
+test('maps the first emitted video picture to the returned recording range', async () => {
+  const stream = setup(false, true, 7);
+  await play(stream, false, recordingHeaders);
+  assert.equal(stream.socket.sent.at(-1).headers.get('range'), 'npt=7-');
+  assert.deepEqual(stream.clocks, []);
+  let sequence = sendPicture(stream.socket, 0, 45100, 1);
+  sequence = sendPicture(stream.socket, 1, 54100, sequence);
+  sequence = sendPicture(stream.socket, 0, 63100, sequence);
+  drain(stream.source);
+  assert.deepEqual(stream.clocks, [{ range: { start: 8, end: 20 }, mediaOrigin: 8.5 }]);
+  assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+  sendPicture(stream.socket, 1, 72100, sequence);
+  drain(stream.source);
+  assert.equal(stream.clocks.length, 1);
+});
+
+test('maps recording time only after synchronized media is emitted', async () => {
+  const stream = setup(true, true, 7);
+  await play(stream, true, recordingHeaders);
+  sendReport(stream.socket, 7, 2, 42);
+  sendAudio(stream.socket, 42, 1);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  assert.deepEqual(stream.clocks, []);
+  sendReport(stream.socket, 3, 1, 100, 0x40000000);
+  drain(stream.source);
+  assert.deepEqual(decodeTimes(stream.source.buffer), [22500n]);
+  assert.deepEqual(decodeTimes(stream.source.audioBuffer), [0n]);
+  assert.deepEqual(stream.clocks, [{ range: { start: 8, end: 20 }, mediaOrigin: 7.75 }]);
+});
+
+test('continues playback without a recording clock when metadata is unavailable or not requested', async () => {
+  for (const [recording, headers] of [
+    [true, { Range: 'npt=8-20' }],
+    [true, { ...recordingHeaders, Range: 'npt=now-' }],
+    [false, recordingHeaders]
+  ]) {
+    const stream = setup(false, recording);
+    await play(stream, false, headers);
+    let sequence = sendPicture(stream.socket, 0, 100, 1);
+    sequence = sendPicture(stream.socket, 1, 9100, sequence);
+    sendPicture(stream.socket, 0, 18100, sequence);
+    drain(stream.source);
+    assert.deepEqual(decodeTimes(stream.source.buffer), [0n]);
+    assert.deepEqual(stream.clocks, []);
+    assert.deepEqual(stream.ended, []);
+    stream.stop();
+  }
 });
