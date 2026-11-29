@@ -37,7 +37,8 @@ device default. Explicit `audio=1` also selects audio without the
 second flag; `audio=0` keeps video-only playback.
 The existing volume slider becomes available when playback starts.
 Each new stream starts muted to allow autoplay.
-Recording playback needs device validation; metrics remain separate work. Unset both variables for normal
+Recording playback and native measurements need device validation.
+Unset both variables for normal
 playback and release builds.
 `legacyPlaybackProperties.ts` adapts its reports to the player's own
 `PlaybackProperties` type. The rest of the player does not access the
@@ -715,8 +716,17 @@ the [Axis WebSocket implementation](https://github.com/AxisCommunications/media-
 `StreamStats.tsx` owns the panel and samples metrics once per second while
 expanded. `streamStats.ts` formats the available measurements.
 The legacy playback adapter reads video track metrics on demand.
-HTTP formats show basic stream information; missing measurements are not
-estimated. AV1 has its own stream type label.
+Native RTSP H.264 reports the active SPS codec and measures frame rate
+and elementary video bitrate over at least one second of timed samples
+in `rtsp/h264/h264Metrics.ts`. Count each complete picture once and use
+its NAL bytes and decode duration, excluding network headers, audio
+and MP4 overhead. This follows the media-time measurement in the
+upstream [BoxBuilder](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/mp4muxer/helpers/boxbuilder.ts).
+A new decoding run resets the counters and previous rates. Measurements
+do not describe display frame rate or network throughput. The React
+adapter retains only the latest snapshot for the existing panel.
+Other native formats show basic stream information; missing
+measurements are not estimated. AV1 has its own stream type label.
 
 The panel styling and icon are adapted from
 [media-stream-player v13.3.3](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/player/src/Stats.tsx).

@@ -467,7 +467,7 @@ test('opts in to native H.264 video and cleans up replaced playback requests', (
     videoHeight: { value: 720 }
   });
   testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720 }]);
+  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720, readMetrics: current.reports[0].readMetrics }]);
 
   current.rerender({ request: { ...current.props.request } });
   assert.equal(globalThis.__h264Playback, first);
@@ -498,14 +498,14 @@ test('opts in to native AAC playback and reports the muted initial volume', () =
     videoHeight: { value: 720, configurable: true }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0 }]);
+  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0, readMetrics: current.reports[0].readMetrics }]);
 
   stream.video.muted = false;
   stream.video.volume = 0.35;
   Object.defineProperty(stream.video, 'videoWidth', { value: 1920 });
   testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
   assert.deepEqual(current.reports.at(-1),
-    { el: stream.video, width: 1920, height: 720, volume: 0.35 });
+    { el: stream.video, width: 1920, height: 720, volume: 0.35, readMetrics: current.reports[0].readMetrics });
   assert.equal(globalThis.__h264Playback, stream);
 
   current.rerender({ request: { ...current.props.request, refresh: 1 } });
@@ -530,7 +530,7 @@ test('honors explicit audio parameters on native H.264 requests', () => {
     videoWidth: { value: 640 }, videoHeight: { value: 480 }
   });
   testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480 }]);
+  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics }]);
   current.view.unmount();
 
   const explicit = mount('RTP_H264', NativePlaybackArea);
@@ -649,7 +649,7 @@ test('does not report a guessed recording timeline without clock metadata', () =
     videoWidth: { value: 640 }, videoHeight: { value: 480 }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: stream.video, width: 640, height: 480 }]);
+  assert.deepEqual(current.reports, [{ el: stream.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics }]);
 });
 
 test('publishes recording metadata once even if playback was already reported', () => {
@@ -673,4 +673,22 @@ test('publishes recording metadata once even if playback was already reported', 
     range: { start: 12 }, mediaOrigin: 12
   }));
   assert.equal(current.reports.length, 2);
+});
+
+test('reads native video metrics without publishing new playback properties', () => {
+  const current = mount('RTP_H264', NativePlaybackArea);
+  const stream = globalThis.__h264Playback;
+  Object.defineProperties(stream.video, {
+    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+  });
+  testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
+  const read = current.reports[0].readMetrics;
+  assert.deepEqual(read(), {});
+  stream.options.onMetrics({ encoding: 'H.264 (avc1.42c00a)', frameRate: 25, bitrate: 64000 });
+  assert.deepEqual(read(), { encoding: 'H.264 (avc1.42c00a)', frameRate: 25, bitrate: 64000 });
+  assert.equal(current.reports.length, 1);
+  current.rerender({ request: { ...current.props.request, refresh: 1 } });
+  assert.equal(stream.stopped, true);
+  stream.options.onMetrics({ frameRate: 99 });
+  assert.deepEqual(read(), {});
 });
