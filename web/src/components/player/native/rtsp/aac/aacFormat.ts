@@ -96,7 +96,10 @@ const readConfiguration = (value: string | undefined) => {
   };
 };
 
-export const parseAacFormat = (payload: SdpPayload): AacFormat => {
+export const parseAacFormat = (
+  payload: SdpPayload,
+  options?: { readonly allowMissingStreamType: boolean }
+): AacFormat => {
   if (payload.encoding !== 'MPEG4-GENERIC') {
     throw new Error('Unsupported AAC RTP encoding');
   }
@@ -113,8 +116,10 @@ export const parseAacFormat = (payload: SdpPayload): AacFormat => {
     return result;
   };
   const profile = number('profile-level-id');
+  const streamType = number('streamtype');
   if (parameters.get('mode')?.toLowerCase() !== 'aac-hbr' ||
-      number('streamtype') !== 5 || profile === undefined || profile > 255 ||
+      (streamType !== 5 && !(streamType === undefined && options?.allowMissingStreamType)) ||
+      profile === undefined || profile > 255 ||
       number('sizelength') !== 13 || number('indexlength') !== 3 ||
       number('indexdeltalength') !== 3) {
     throw new Error('Unsupported AAC RTP format');

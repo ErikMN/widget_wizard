@@ -123,7 +123,7 @@ const reply = (socket, headers = {}, body = '') => {
     Object.entries(fields).map(([name, value]) => name + ': ' + value + '\r\n').join('') +
     '\r\n' + body));
 };
-const play = async (stream, audio = false, headers = {}) => {
+const play = async (stream, audio = false, headers = {}, legacyAudio = false) => {
   const { socket, source } = stream;
   source.open();
   socket.open();
@@ -133,9 +133,13 @@ const play = async (stream, audio = false, headers = {}) => {
     'v=0', 'a=control:*', 'm=video 0 RTP/AVP 96', 'a=control:video',
     'a=rtpmap:96 H264/90000', 'a=fmtp:96 packetization-mode=1',
     ...(audio ? [
-      'm=audio 0 RTP/AVP 97', 'a=control:audio', 'a=rtpmap:97 MPEG4-GENERIC/48000/1',
-      'a=fmtp:97 streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
-        'sizelength=13;indexlength=3;indexdeltalength=3'
+      'm=audio 0 RTP/AVP 97', 'a=control:audio',
+      legacyAudio ? 'a=rtpmap:97 mpeg4-generic/16000/1' : 'a=rtpmap:97 MPEG4-GENERIC/48000/1',
+      legacyAudio
+        ? 'a=fmtp:97 profile-level-id=15; mode=AAC-hbr;config=1408; ' +
+          'SizeLength=13; IndexLength=3;IndexDeltaLength=3; Profile=1; bitrate=64000;'
+        : 'a=fmtp:97 streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
+          'sizelength=13;indexlength=3;indexdeltalength=3'
     ] : [])
   ].join('\r\n'));
   reply(socket, { Session: 'session', Transport: 'RTP/AVP/TCP;unicast;interleaved=2-3' });
@@ -571,4 +575,19 @@ test('measures complete timed video samples without counting audio or RTP packet
     else videoOnly = stream.metrics;
     stream.stop();
   }
+});
+
+test('negotiates the documented VAPIX AAC description without streamtype', async () => {
+  const stream = setup(true);
+  await play(stream, true, {}, true);
+  sendReport(stream.socket, 3, 1, 100);
+  sendReport(stream.socket, 7, 2, 42, 0x40000000);
+  sendAudio(stream.socket, 42, 1);
+  let sequence = sendPicture(stream.socket, 0, 100, 1);
+  sequence = sendPicture(stream.socket, 1, 9100, sequence);
+  sendPicture(stream.socket, 0, 18100, sequence);
+  drain(stream.source);
+  assert.equal(stream.source.audioMime, 'audio/mp4; codecs="mp4a.40.2"');
+  assert.deepEqual(decodeTimes(stream.source.audioBuffer), [4000n]);
+  assert.deepEqual(stream.ended, []);
 });
