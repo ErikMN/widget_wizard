@@ -6,12 +6,14 @@ let server;
 let parseRtpPacket;
 let parseAacFormat;
 let createAacDepacketizer;
+let createAacTrackTimeline;
 before(async () => {
   server = await createServer({ configFile: false, server: { middlewareMode: true } });
   const base = '/src/components/player/native/rtsp';
   ({ parseRtpPacket } = await server.ssrLoadModule(base + '/rtp.ts'));
   ({ parseAacFormat } = await server.ssrLoadModule(base + '/aac/aacFormat.ts'));
   ({ createAacDepacketizer } = await server.ssrLoadModule(base + '/aac/aacDepacketizer.ts'));
+  ({ createAacTrackTimeline } = await server.ssrLoadModule(base + '/aac/aacTrackTiming.ts'));
 });
 after(async () => server?.close());
 
@@ -151,4 +153,47 @@ test('preserves real FFmpeg AAC-LC access units and their timestamps', () => {
   assert.deepEqual(result.map((unit) => unit.data), frames);
   assert.deepEqual(result.map((unit) => unit.timestamp), [0, 1024]);
   assert.equal(stream.finish(), true);
+});
+
+test('preserves the AAC timeline through concatenation, fragment loss and RTP wraparound', () => {
+  for (const config of ['1188', '118c']) {
+    const settings = format(config);
+    const stream = createAacDepacketizer(settings);
+    const track = createAacTrackTimeline(settings);
+    const duration = settings.frameDuration;
+    const timestamp = 0xffffff00;
+    const push = (data, options) => stream.push(packet(data, options)).map(track.push);
+
+    const first = push(payload([2, 1], bytes(1, 2, 3)), { timestamp, sequence: 65535 });
+    assert.deepEqual(first.map((sample) => sample.decodeTimestamp), [0n, BigInt(duration)]);
+    const lost = (timestamp + duration * 2) >>> 0;
+    assert.deepEqual(push(payload([4], bytes(4, 5)), {
+      timestamp: lost, sequence: 0, marker: false
+    }), []);
+    assert.deepEqual(push(payload([4], bytes(6, 7)), {
+      timestamp: lost, sequence: 2
+    }), []);
+
+    const recovered = (timestamp + duration * 3) >>> 0;
+    assert.deepEqual(push(payload([2], bytes(8)), {
+      timestamp: recovered, sequence: 3, marker: false
+    }), []);
+    const samples = push(payload([2], bytes(9)), {
+      timestamp: recovered, sequence: 4
+    });
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0].decodeTimestamp, BigInt(duration * 3));
+    assert.equal(samples[0].unit.discontinuity, true);
+    assert.equal(samples[0].unit.duration, duration);
+    assert.deepEqual(samples[0].unit.data, bytes(8, 9));
+
+    const next = push(payload([1], bytes(10)), {
+      timestamp: (timestamp + duration * 4) >>> 0, sequence: 5
+    });
+    assert.equal(next.length, 1);
+    assert.equal(next[0].decodeTimestamp, BigInt(duration * 4));
+    assert.equal(next[0].unit.discontinuity, false);
+    assert.equal(stream.finish(), true);
+    track.close();
+  }
 });
