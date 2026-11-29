@@ -34,6 +34,7 @@ class TestBuffer extends EventTarget {
   updating = false;
   complete = true;
   quotaFailures = 0;
+  removalEnd;
   buffered = {
     get length() {
       return this.owner.ranges.length;
@@ -67,13 +68,15 @@ class TestBuffer extends EventTarget {
 
   remove(start, end) {
     this.update(['remove', start, end]);
-    this.ranges = [[end, this.ranges[0][1]]];
+    const remainingStart = this.removalEnd ?? end;
+    this.ranges = this.ranges
+      .filter((range) => range[1] > remainingStart)
+      .map(([start, end]) => [Math.max(start, remainingStart), end]);
   }
 }
 
 class TestMediaSource extends EventTarget {
   buffer = new TestBuffer();
-  ended = false;
 
   static isTypeSupported(type) {
     return type === mime || type === av1Mime;
@@ -85,10 +88,6 @@ class TestMediaSource extends EventTarget {
     return this.buffer;
   }
 
-  endOfStream() {
-    assert.equal(this.buffer.updating, false);
-    this.ended = true;
-  }
 }
 
 class TestVideo extends EventTarget {
@@ -124,6 +123,7 @@ function setup({ contentType = mime, status = 200, open = true, rejectFetch = fa
   let source;
   let revoked = 0;
   const endReports = [];
+  const endStates = [];
   let request;
   let streamController;
   const body = new ReadableStream({
@@ -155,14 +155,19 @@ function setup({ contentType = mime, status = 200, open = true, rejectFetch = fa
     assert.equal(url, 'blob:test');
     revoked++;
   };
+  const received = [];
+  const advertised = [];
   const stop = startHttpMp4Stream(video, 'https://camera/stream', (retry) => {
+    endStates.push({ aborted: request.signal.aborted, src: video.src, locked: body.locked });
     endReports.push(retry);
-  });
+  }, { onMime: value => advertised.push(value), onBytes: value => received.push(value) });
 
   return {
     stop,
     video,
     body,
+    received,
+    advertised,
     get source() {
       return source;
     },
@@ -176,6 +181,7 @@ function setup({ contentType = mime, status = 200, open = true, rejectFetch = fa
       return endReports.length;
     },
     endReports,
+    endStates,
     push: (...bytes) => streamController.enqueue(Uint8Array.from(bytes)),
     finish: () => streamController.close(),
     fail: () => streamController.error(new Error('Connection lost'))
@@ -189,7 +195,7 @@ afterEach(() => {
   URL.revokeObjectURL = originals.revokeObjectURL;
 });
 
-test('uses the response MIME type and appends data in order before ending', async () => {
+test('appends HTTP media in order and releases resources before reporting EOF', async () => {
   const stream = setup();
   stream.push(1, 2);
   stream.push(3, 4);
@@ -200,7 +206,9 @@ test('uses the response MIME type and appends data in order before ending', asyn
     ['append', 1, 2],
     ['append', 3, 4]
   ]);
-  assert.equal(stream.source.ended, true);
+  assert.deepEqual(stream.endStates, [{ aborted: true, src: undefined, locked: false }]);
+  assert.equal(stream.video.paused, true);
+  assert.equal(stream.video.loaded, true);
   assert.deepEqual(stream.endReports, [true]);
   assert.equal(stream.body.locked, false);
   assert.equal(stream.revoked, 1);
@@ -397,4 +405,118 @@ test('cancels the progress deadline on stop and normal completion', async (t) =>
   completed.source.dispatchEvent(new Event('sourceclose'));
   assert.deepEqual(completed.endReports, [true]);
   completed.stop();
+});
+
+test('reports actual HTTP media type and counts consumed chunks once', async () => {
+  const stream = setup({ contentType: av1Mime });
+  try {
+    stream.push(1, 2, 3);
+    await until(() => stream.source?.buffer.operations.length === 1);
+    assert.deepEqual(stream.advertised, [av1Mime]);
+    assert.deepEqual(stream.received, [3]);
+  } finally {
+    stream.stop();
+  }
+});
+
+test('terminates cleanly on HTTP EOF even when buffered media remains', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.ranges = [[0, 4]];
+    stream.finish();
+    await until(() => stream.ended === 1);
+    assert.deepEqual(stream.endStates, [{ aborted: true, src: undefined, locked: false }]);
+    assert.deepEqual(stream.endReports, [true]);
+    stream.video.dispatchEvent(new Event('error'));
+    stream.source.dispatchEvent(new Event('sourceclose'));
+    assert.equal(stream.ended, 1);
+  } finally {
+    stream.stop();
+  }
+});
+
+test('fails without appending if normal removal reaches the current playback range', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.ranges = [[0, 25]];
+    stream.push(1);
+    await until(() => stream.source.buffer.operations.length === 1);
+    stream.push(2);
+    stream.source.buffer.removalEnd = 16;
+    stream.video.currentTime = 15;
+    stream.video.dispatchEvent(new Event('timeupdate'));
+    await until(() => stream.ended === 1 && !stream.body.locked);
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1], ['remove', 0, 5]]);
+    assert.deepEqual(stream.endReports, [false]);
+    assert.equal(stream.video.src, undefined);
+  } finally {
+    stream.stop();
+  }
+});
+
+test('does not retry an append after quota removal reaches the playhead', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.video.currentTime = 15;
+    stream.source.buffer.ranges = [[5, 20]];
+    stream.source.buffer.quotaFailures = 1;
+    stream.source.buffer.removalEnd = 20;
+    stream.push(1);
+    await until(() => stream.ended === 1 && !stream.body.locked);
+    assert.deepEqual(stream.source.buffer.operations, [['remove', 0, 10]]);
+    assert.deepEqual(stream.endReports, [false]);
+    assert.equal(stream.video.src, undefined);
+  } finally {
+    stream.stop();
+  }
+});
+
+test('does not mistake natural playback progress during removal for lost media', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.ranges = [[0, 25]];
+    stream.push(1);
+    await until(() => stream.source.buffer.operations.length === 1);
+    stream.source.buffer.complete = false;
+    stream.push(2);
+    stream.video.currentTime = 15;
+    stream.video.dispatchEvent(new Event('timeupdate'));
+    await until(() => stream.source.buffer.operations.length === 2);
+    stream.video.currentTime = 25;
+    stream.source.buffer.finish();
+    await until(() => stream.source.buffer.operations.length === 3);
+    assert.deepEqual(stream.source.buffer.operations[2], ['append', 2]);
+    assert.equal(stream.ended, 0);
+  } finally {
+    stream.stop();
+    await until(() => !stream.body.locked);
+  }
+});
+
+test('stopping during removal prevents another append and completion callback', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.ranges = [[0, 25]];
+    stream.push(1);
+    await until(() => stream.source.buffer.operations.length === 1);
+    stream.source.buffer.complete = false;
+    stream.push(2);
+    stream.video.currentTime = 15;
+    stream.video.dispatchEvent(new Event('timeupdate'));
+    await until(() => stream.source.buffer.operations.length === 2);
+    stream.stop();
+    stream.source.buffer.finish();
+    await until(() => !stream.body.locked);
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1], ['remove', 0, 5]]);
+    assert.deepEqual(stream.endReports, []);
+  } finally {
+    stream.stop();
+  }
 });

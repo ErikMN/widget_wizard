@@ -5,7 +5,9 @@ import React, {
   useRef
 } from 'react';
 import { startHttpMp4Stream } from './httpMp4Stream';
-import type { PlaybackProperties, PlaybackTimeline } from './types';
+import type { PlaybackProperties, PlaybackTimeline, StreamMetrics } from './types';
+import { createReceiveMetrics } from './receiveMetrics';
+import { readMp4Codecs } from './mp4Mime';
 
 interface HttpMp4VideoProps {
   readonly src?: string;
@@ -24,13 +26,17 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
         return;
       }
 
+      const receive = createReceiveMetrics();
+      let codecs: StreamMetrics = {};
+      let active = true;
+      const readMetrics = () => active ? { ...codecs, ...receive.read() } : {};
       let playing = false;
       let width = 0;
       let height = 0;
       const timeline: PlaybackTimeline = { readCurrentTime: () => video.currentTime };
 
       const reportDimensions = () => {
-        if (!playing || !video.videoWidth || !video.videoHeight) {
+        if (!active || !playing || !video.videoWidth || !video.videoHeight) {
           return;
         }
         if (width === video.videoWidth && height === video.videoHeight) {
@@ -43,7 +49,8 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
           el: video,
           width,
           height,
-          timeline
+          timeline,
+          readMetrics
         });
       };
 
@@ -52,13 +59,25 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
         reportDimensions();
       };
 
-      video.addEventListener('playing', handlePlaying);
-      video.addEventListener('resize', reportDimensions);
-      const stop = startHttpMp4Stream(video, src, onEnded);
-
-      return () => {
+      const detach = () => {
+        active = false;
         video.removeEventListener('playing', handlePlaying);
         video.removeEventListener('resize', reportDimensions);
+      };
+      video.addEventListener('playing', handlePlaying);
+      video.addEventListener('resize', reportDimensions);
+      const stop = startHttpMp4Stream(video, src, (retry) => {
+        if (active) {
+          detach();
+          onEnded(retry);
+        }
+      }, {
+        onMime: mime => { codecs = readMp4Codecs(mime); },
+        onBytes: receive.add
+      });
+
+      return () => {
+        detach();
         stop();
       };
     }, [src, onPlaying, onEnded]);

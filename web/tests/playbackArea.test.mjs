@@ -11,8 +11,8 @@ let PlaybackArea;
 let PlayerControls;
 
 const mp4Module = `
-export const startHttpMp4Stream = (video, src, onEnded) => {
-  const stream = { video, src, onEnded, stopped: false };
+export const startHttpMp4Stream = (video, src, onEnded, metrics) => {
+  const stream = { video, src, onEnded, metrics, stopped: false };
   globalThis.__mp4Playback = stream;
   return () => { stream.stopped = true; };
 };
@@ -329,7 +329,7 @@ test('selects native HTTP MP4 playback and cleans up replaced requests', () => {
   const first = globalThis.__mp4Playback;
   assert.equal(current.ref.current, first.video);
   assert.equal(first.video.tagName, 'VIDEO');
-  assert.equal(first.onEnded, current.props.onEnded);
+  assert.equal(typeof first.onEnded, 'function');
   const url = new URL(first.src);
   assert.equal(url.pathname, '/axis-cgi/media.cgi');
   assert.equal(url.searchParams.get('videocodec'), 'h264');
@@ -410,9 +410,16 @@ test('native images report dimensions and MP4 reports an additional live timelin
 
     testing.act(() => media.dispatchEvent(new window.Event(event)));
     assert.equal(current.reports.length, 1);
-    const { timeline, ...properties } = current.reports[0];
+    const { timeline, readMetrics, ...properties } = current.reports[0];
     assert.deepEqual(properties, { el: media, width: 1280, height: 720 });
     if (format === 'MP4_H264' || format === 'MP4_AV1') {
+      assert.equal(typeof readMetrics, 'function');
+      const stream = globalThis.__mp4Playback;
+      const codec = format === 'MP4_AV1' ? 'av01.0.08M.08' : 'avc1.640033';
+      stream.metrics.onMime(`video/mp4; codecs="${codec}"`);
+      stream.metrics.onBytes(512);
+      assert.equal(readMetrics().receivedBytes, 512);
+      assert.match(readMetrics().encoding, new RegExp(codec));
       assert.equal(timeline.start, undefined);
       assert.equal(timeline.end, undefined);
       assert.equal(timeline.readCurrentTime(), 0);
@@ -422,6 +429,7 @@ test('native images report dimensions and MP4 reports an additional live timelin
       assert.equal(timeline, undefined);
     }
     current.view.unmount();
+    if (readMetrics) assert.deepEqual(readMetrics(), {});
   }
 });
 
@@ -908,4 +916,37 @@ test('clears the recording start date when subsequent playback has no date', asy
   view.rerender(React.createElement(PlayerControls, { ...props, startTime: undefined }));
   assert.equal(hover(), Duration.fromMillis(10000).toFormat('h:mm:ss'));
   view.unmount();
+});
+
+test('HTTP MP4 completion and replacement ignore obsolete playback callbacks', () => {
+  for (const format of ['MP4_H264', 'MP4_AV1']) {
+    const current = mount(format);
+    const endings = [];
+    const onEnded = (retry) => endings.push(retry);
+    current.rerender({ onEnded });
+    const first = globalThis.__mp4Playback;
+    Object.defineProperties(first.video, {
+      videoWidth: { value: 640, configurable: true },
+      videoHeight: { value: 480 }
+    });
+    testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
+    const read = current.reports.at(-1).readMetrics;
+    const count = current.reports.length;
+    testing.act(() => first.onEnded(true));
+    Object.defineProperty(first.video, 'videoWidth', { value: 1280 });
+    testing.act(() => {
+      first.video.dispatchEvent(new window.Event('resize'));
+      first.video.dispatchEvent(new window.Event('playing'));
+      first.onEnded(false);
+    });
+    assert.deepEqual(endings, [true]);
+    assert.equal(current.reports.length, count);
+    assert.deepEqual(read(), {});
+
+    current.rerender({ onEnded, request: { ...current.props.request, refresh: 1 } });
+    const next = globalThis.__mp4Playback;
+    current.view.unmount();
+    testing.act(() => next.onEnded(false));
+    assert.deepEqual(endings, [true]);
+  }
 });
