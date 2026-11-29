@@ -92,3 +92,31 @@ test('rejects truncated, malformed or unsupported decoder configurations', () =>
     assert.throws(() => parseAacFormat(withConfig(value)), /AAC/);
   }
 });
+
+test('allows the documented VAPIX streamtype omission only when explicitly requested', () => {
+  /* VAPIX RTSP DESCRIBE example, 16 kHz mono AAC-LC. */
+  const legacy = payload({
+    clockRate: 16000,
+    formatParameters: 'profile-level-id=15; mode=AAC-hbr;config=1408; ' +
+      'SizeLength=13; IndexLength=3;IndexDeltaLength=3; Profile=1; bitrate=64000;'
+  });
+  const compatibility = { allowMissingStreamType: true };
+  assert.throws(() => parseAacFormat(legacy), /AAC RTP format/);
+  assert.deepEqual(parseAacFormat(legacy, compatibility), {
+    payloadType: 97, audioSpecificConfig: Uint8Array.of(0x14, 0x08),
+    sampleRate: 16000, channels: 1, frameDuration: 1024, codec: 'mp4a.40.2', bitrate: 64000
+  });
+  for (const extra of ['streamtype=4', 'streamtype=invalid', 'streamtype=', 'SizeLength=13']) {
+    assert.throws(() => parseAacFormat({
+      ...legacy, formatParameters: legacy.formatParameters + extra
+    }, compatibility), /AAC/);
+  }
+  for (const change of ['mode=generic', 'config=2b88', 'SizeLength=12', 'IndexLength=2']) {
+    assert.throws(() => parseAacFormat({
+      ...legacy, formatParameters: legacy.formatParameters.replace(
+        new RegExp(change.split('=')[0] + '=[^;]+'), change
+      )
+    }, compatibility), /AAC/);
+  }
+  assert.throws(() => parseAacFormat({ ...legacy, clockRate: 48000 }, compatibility), /AAC/);
+});

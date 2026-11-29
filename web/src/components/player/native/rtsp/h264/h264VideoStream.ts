@@ -184,7 +184,10 @@ export const startH264VideoStream = (
       for (const entry of track.payloads) {
         let candidate: AacFormat;
         try {
-          candidate = parseAacFormat(entry);
+          /* The VAPIX DESCRIBE example omits streamtype. Allow that
+           * omission only, while validating the complete AAC-hbr layout.
+           */
+          candidate = parseAacFormat(entry, { allowMissingStreamType: true });
         } catch {
           continue;
         }
