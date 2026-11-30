@@ -1,5 +1,17 @@
 import type { StreamMetrics } from './types';
 
+/* Only count playable media in the range containing the current position. */
+export const readBufferAhead = (video: HTMLMediaElement): number => {
+  const buffered = video.buffered;
+  const currentTime = video.currentTime;
+  for (let i = 0; i < buffered.length; i++) {
+    if (buffered.start(i) <= currentTime && currentTime < buffered.end(i)) {
+      return buffered.end(i) - currentTime;
+    }
+  }
+  return 0;
+};
+
 /* Measure browser playback independently of the encoded stream.
  * Times are seconds. Startup is measured until the first playback report.
  */
@@ -30,15 +42,7 @@ export const createPlaybackMetrics = (now = () => performance.now()) => {
       return timing;
     }
 
-    let bufferAhead = 0;
-    const buffered = video.buffered;
-    const currentTime = video.currentTime;
-    for (let i = 0; i < buffered.length; i++) {
-      if (buffered.start(i) <= currentTime && currentTime < buffered.end(i)) {
-        bufferAhead = buffered.end(i) - currentTime;
-        break;
-      }
-    }
+    const bufferAhead = readBufferAhead(video);
 
     if (typeof video.getVideoPlaybackQuality !== 'function') {
       return { ...timing, bufferAhead };

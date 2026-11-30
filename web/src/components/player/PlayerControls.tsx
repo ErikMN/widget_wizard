@@ -6,7 +6,7 @@
  *  - Refresh
  *  - Screenshot
  *  - Settings toggle
- *  - Progress bar for RTSP H.264 and HTTP MP4 streams
+ *  - Recording progress bar and live video buffer meter
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DateTime, Duration } from 'luxon';
@@ -15,6 +15,7 @@ import type {
   VapixParameters,
   StreamFormat
 } from './native/types';
+import { readBufferAhead } from './native/playbackMetrics';
 import { PlayerSettings } from './PlayerSettings';
 import { CustomStyledIconButton, CustomSlider } from '../CustomComponents';
 import { darkTheme } from '../../theme';
@@ -63,6 +64,9 @@ const progressStyle = {
   display: 'flex',
   alignItems: 'center'
 } as const;
+
+/* Display scale matching the live MP4 buffering threshold in seconds. */
+const LIVE_BUFFER_METER_MAX = 10;
 
 const progressBarContainerStyle = {
   margin: '0',
@@ -240,6 +244,11 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   /* Only a mapped RTSP recording timeline supports seeking. */
   const timeline = videoProperties?.timeline;
   const isRecording = format === 'RTP_H264' && timeline?.start !== undefined;
+  const isLiveVideo =
+    isHttpMp4 ||
+    (format === 'RTP_H264' &&
+      !isRecording &&
+      parameters.recordingid === undefined);
   const totalDuration =
     isHttpMp4 || (timeline && !isRecording)
       ? Infinity
@@ -253,17 +262,23 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
    * Progress includes the part of the recording before the playback range.
    * The timeline starts at the range start and reports elapsed seconds.
    * If the caller does not supply a duration, the range end is treated as
-   * the end of the recording. For live video, use the buffered end instead.
+   * the end of the recording. Live video reports playable time ahead instead.
    */
   const [progress, setProgress] = useState({
     playedFraction: 0,
     bufferedFraction: 0,
+    bufferAhead: undefined as number | undefined,
     counter: ''
   });
 
   useEffect(() => {
     if (!videoProperties?.timeline || videoProperties.el === null) {
-      setProgress({ playedFraction: 0, bufferedFraction: 0, counter: '' });
+      setProgress({
+        playedFraction: 0,
+        bufferedFraction: 0,
+        bufferAhead: undefined,
+        counter: ''
+      });
       return;
     }
     const { el, timeline } = videoProperties;
@@ -272,6 +287,18 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
     const updateProgress = () => {
       const played = start + timeline.readCurrentTime();
+      if (isLiveVideo && isHTMLMediaElement(el)) {
+        setProgress({
+          playedFraction: 0,
+          bufferedFraction: 0,
+          bufferAhead: readBufferAhead(el),
+          counter: Number.isFinite(played)
+            ? Duration.fromMillis(played * 1000).toFormat('h:mm:ss')
+            : ''
+        });
+        return;
+      }
+
       const bufferedTime = timeline.readBufferedTime
         ? timeline.readBufferedTime()
         : isHTMLMediaElement(el) && el.buffered.length > 0
@@ -286,7 +313,12 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         !Number.isFinite(played) ||
         !Number.isFinite(buffered)
       ) {
-        setProgress({ playedFraction: 0, bufferedFraction: 0, counter: '' });
+        setProgress({
+          playedFraction: 0,
+          bufferedFraction: 0,
+          bufferAhead: undefined,
+          counter: ''
+        });
         return;
       }
 
@@ -296,6 +328,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
       setProgress({
         playedFraction: Math.max(0, Math.min(1, played / total)),
         bufferedFraction: Math.max(0, Math.min(1, buffered / total)),
+        bufferAhead: undefined,
         counter
       });
     };
@@ -316,7 +349,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     // Use polling when not a media element
     const id = setInterval(updateProgress, 1000);
     return () => clearInterval(id);
-  }, [videoProperties, totalDuration, startTime]);
+  }, [videoProperties, totalDuration, startTime, isLiveVideo]);
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -490,8 +523,54 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
           </div>
         )}
         <div style={progressStyle}>
-          {/* Progress bar for formats with a media playback clock */}
-          {format === 'RTP_H264' || isHttpMp4 ? (
+          {/* Live video shows playable time ahead, not recording progress. */}
+          {isLiveVideo ? (
+            <Tooltip
+              title="Playable video buffered ahead of the current position. Not total live latency. Scale: 0 to 10 seconds."
+              arrow
+              placement="top"
+            >
+              <div style={progressBarContainerStyle}>
+                <span
+                  style={{
+                    color: darkTheme.palette.text.primary,
+                    fontSize: '10px',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  Buffer ahead:{' '}
+                  {progress.bufferAhead === undefined
+                    ? '--'
+                    : `${progress.bufferAhead.toFixed(1)} s`}
+                </span>
+                <div
+                  style={progressBarStyle}
+                  role="meter"
+                  aria-label="Buffer ahead"
+                  aria-valuemin={0}
+                  aria-valuemax={LIVE_BUFFER_METER_MAX}
+                  aria-valuenow={Math.min(
+                    progress.bufferAhead ?? 0,
+                    LIVE_BUFFER_METER_MAX
+                  )}
+                  aria-valuetext={
+                    progress.bufferAhead === undefined
+                      ? 'Unavailable'
+                      : `${progress.bufferAhead.toFixed(1)} seconds`
+                  }
+                >
+                  <div
+                    style={progressBarPlayedStyle(
+                      Math.min(
+                        (progress.bufferAhead ?? 0) / LIVE_BUFFER_METER_MAX,
+                        1
+                      )
+                    )}
+                  />
+                </div>
+              </div>
+            </Tooltip>
+          ) : format === 'RTP_H264' ? (
             <>
               {/* Actual progress bar */}
               <div
@@ -539,6 +618,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                   }}
                 >
                   LIVE
+                  {isPlaying && isLiveVideo && progress.counter
+                    ? ` ${progress.counter}`
+                    : ''}
                 </span>
               </>
             ) : /* Show time counter only for non-live, non-JPEG streams */

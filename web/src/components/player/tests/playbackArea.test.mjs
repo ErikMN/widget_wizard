@@ -965,15 +965,21 @@ test('retains the HTTP MP4 clock on resize and replaces it on refresh', () => {
   }
 });
 
-test('shows live buffered progress for both HTTP MP4 formats without seeking', () => {
-  for (const format of ['MP4_H264', 'MP4_AV1']) {
+test('shows playable buffer ahead for live video without seeking', () => {
+  for (const format of ['MP4_H264', 'MP4_AV1', 'RTP_H264']) {
     const current = mount(format);
-    const { video } = globalThis.__mp4Playback;
-    let bufferedEnd = 4;
+    const video = current.ref.current;
+    let ranges = [[0, 4]];
     Object.defineProperties(video, {
       videoWidth: { value: 640 },
       videoHeight: { value: 480 },
-      buffered: { value: { length: 1, end: () => bufferedEnd } }
+      buffered: {
+        get: () => ({
+          length: ranges.length,
+          start: (i) => ranges[i][0],
+          end: (i) => ranges[i][1]
+        })
+      }
     });
     video.currentTime = 2;
     testing.act(() => video.dispatchEvent(new window.Event('playing')));
@@ -989,32 +995,43 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
       onSeek: (offset) => seeks.push(offset)
     };
     const view = testing.render(React.createElement(PlayerControls, props));
-    const layers = () =>
-      Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
-    const fractions = () => layers().map((layer) => layer.style.transform);
-    assert.deepEqual(fractions(), ['scaleX(0.5)', 'scaleX(1)']);
-    assert.match(view.container.textContent, /LIVE/);
+    const meter = view.getByRole('meter', { name: 'Buffer ahead' });
+    const check = (seconds, fraction) => {
+      assert.equal(
+        meter.getAttribute('aria-valuenow'),
+        String(Math.min(seconds, 10))
+      );
+      assert.equal(
+        meter.getAttribute('aria-valuetext'),
+        `${seconds.toFixed(1)} seconds`
+      );
+      assert.equal(
+        meter.firstElementChild.style.transform,
+        `scaleX(${fraction})`
+      );
+      assert.ok(view.getByText(`Buffer ahead: ${seconds.toFixed(1)} s`));
+    };
+    check(2, 0.2);
+    assert.match(view.container.textContent, /LIVE 0:00:02/);
 
-    bufferedEnd = 8;
+    ranges = [
+      [0, 8],
+      [10, 22]
+    ];
     testing.act(() => video.dispatchEvent(new window.Event('progress')));
-    assert.deepEqual(fractions(), ['scaleX(0.25)', 'scaleX(1)']);
+    check(6, 0.6);
     video.currentTime = 6;
     testing.act(() => video.dispatchEvent(new window.Event('timeupdate')));
-    assert.deepEqual(fractions(), ['scaleX(0.75)', 'scaleX(1)']);
+    check(2, 0.2);
+    video.currentTime = 9;
+    testing.act(() => video.dispatchEvent(new window.Event('timeupdate')));
+    check(0, 0);
+    video.currentTime = 10;
+    testing.act(() => video.dispatchEvent(new window.Event('timeupdate')));
+    check(12, 1);
 
-    const bar = layers()[0].parentElement.parentElement;
-    bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
-    testing.fireEvent.click(bar, { clientX: 50 });
-    testing.fireEvent(
-      bar,
-      new window.MouseEvent('pointerover', { bubbles: true })
-    );
-    testing.fireEvent(
-      bar,
-      new window.MouseEvent('pointermove', { clientX: 50, bubbles: true })
-    );
+    testing.fireEvent.click(meter, { clientX: 50 });
     assert.deepEqual(seeks, []);
-    assert.equal(bar.textContent, '');
 
     view.rerender(
       React.createElement(PlayerControls, {
@@ -1022,7 +1039,9 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
         videoProperties: undefined
       })
     );
-    assert.deepEqual(fractions(), ['scaleX(0)', 'scaleX(0)']);
+    assert.equal(meter.getAttribute('aria-valuenow'), '0');
+    assert.equal(meter.getAttribute('aria-valuetext'), 'Unavailable');
+    assert.equal(meter.firstElementChild.style.transform, 'scaleX(0)');
     for (const imageFormat of ['JPEG', 'MJPEG', 'RTP_JPEG']) {
       view.rerender(
         React.createElement(PlayerControls, {
@@ -1032,7 +1051,8 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
           duration: undefined
         })
       );
-      assert.deepEqual(layers(), []);
+      assert.equal(view.queryByRole('meter'), null);
+      assert.equal(view.container.querySelector('div[style*="scaleX("]'), null);
     }
     view.unmount();
     current.view.unmount();
@@ -1043,8 +1063,9 @@ test('retains RTSP recording progress and seeking', () => {
   const video = document.createElement('video');
   const seeks = [];
   Object.defineProperty(video, 'buffered', {
-    value: { length: 1, end: () => 4 }
+    value: { length: 1, start: () => 0, end: () => 4 }
   });
+  video.currentTime = 2;
   const props = {
     format: 'RTP_H264',
     src: 'recording',
@@ -1081,12 +1102,10 @@ test('retains RTSP recording progress and seeking', () => {
       }
     })
   );
-  assert.deepEqual(
-    layers.map((layer) => layer.style.transform),
-    ['scaleX(0.5)', 'scaleX(1)']
-  );
+  const meter = view.getByRole('meter', { name: 'Buffer ahead' });
+  assert.equal(meter.firstElementChild.style.transform, 'scaleX(0.2)');
   assert.match(view.container.textContent, /LIVE/);
-  testing.fireEvent.click(bar, { clientX: 50 });
+  testing.fireEvent.click(meter, { clientX: 50 });
   assert.deepEqual(seeks, [10]);
   view.unmount();
 });

@@ -150,7 +150,11 @@ Errors invalidate playback without automatically retrying.
 
 `HttpMp4Video.tsx` owns the video element and reports its dimensions on
 playback and resize. Both formats report the media element clock for
-the live progress bar, which reads the browser's buffered ranges.
+the live buffer meter and elapsed playback time. The meter shows the
+contiguous playable time ahead in seconds on a fixed zero to ten second
+scale. It shares the buffer measurement used by the statistics panel.
+The scale matches the buffering threshold, not a latency target or a
+hard capacity limit. Recording progress and seeking are separate.
 HTTP MP4 does not support recording seeks.
 H.264 and AV1 share `httpMp4Stream.ts`, which owns the
 HTTP request and MediaSource. The browser parses and decodes the
