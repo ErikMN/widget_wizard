@@ -311,8 +311,9 @@ is the comparison baseline.
 The native player no longer uses its playback adapter.
 The two upstream npm packages remain declared until dependency removal
 and lockfile regeneration are verified.
-The panel styling and icon are adapted from
+The panel styling is adapted from
 [media-stream-player v13.3.3](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/player/src/Stats.tsx).
+The statistics icon comes from the existing `@mui/icons-material` dependency.
 The Axis MIT notice is retained in the root `LICENSE` and
 `web/public/LICENSE.axis.txt`, which Vite copies into web builds.
 Retain the upstream copyright and license when adapting code.

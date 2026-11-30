@@ -1,9 +1,10 @@
-/* Panel styling and icon adapted from Axis media-stream-player v13.3.3.
+/* Panel styling adapted from Axis media-stream-player v13.3.3.
  * Copyright (c) 2018-2023 Axis Communications AB
  * Licensed under the MIT License. See web/public/LICENSE.axis.txt.
  */
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 import { getStreamStats } from './streamStats';
 import type { StreamFormat, StreamMetrics } from './types';
 
@@ -118,15 +119,6 @@ const StatsShow = styled.div`
   opacity: 0.88;
 `;
 
-const StatsGlyph = ({ title }: { readonly title?: string }) => {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-      {title !== undefined ? <title>{title}</title> : null}
-      <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z" />
-    </svg>
-  );
-};
-
 interface StreamStatsProps {
   readonly format: StreamFormat;
   readonly width: number;
@@ -190,7 +182,7 @@ export const StreamStats: React.FC<StreamStatsProps> = ({
     <StatsWrapper>
       <StatsHeader>
         <StatsIcon $clickable={false}>
-          <StatsGlyph />
+          <AssessmentIcon />
         </StatsIcon>
         <StatsTitle>Client stream data</StatsTitle>
         <StatsHide>
@@ -204,7 +196,7 @@ export const StreamStats: React.FC<StreamStatsProps> = ({
   ) : (
     <StatsShow>
       <StatsIcon onClick={toggle} $clickable={true}>
-        <StatsGlyph title="Show client stream data" />
+        <AssessmentIcon titleAccess="Show client stream data" />
       </StatsIcon>
     </StatsShow>
   );
