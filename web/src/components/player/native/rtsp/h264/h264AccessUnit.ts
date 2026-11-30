@@ -3,7 +3,7 @@
  * Use the picture identification and NAL ordering rules in H.264
  * sections 7.4.1.2.3 and 7.4.1.2.4. RFC 6184 section 5.1 allows
  * the marker as an early indication, but receivers must not rely on it.
- * Start decoding only at an IDR picture with an observed start boundary.
+ * Start decoding only at an IDR picture with a known start boundary.
  */
 import type { RtpPacket } from '../rtp';
 import { createH264ParameterSetStore, type H264Configuration } from './h264Configuration';
@@ -42,6 +42,19 @@ const newPicture = (timestamp: number, knownStart: boolean): PendingPicture => (
 const sameConfiguration = (a: H264Configuration, b: H264Configuration): boolean =>
   a.sps === b.sps && a.pps === b.pps;
 
+/* H.264 clause 7.4.3 and Annex A require the first slice to start
+ * at macroblock zero when arbitrary slice order is prohibited.
+ * Restrict startup to ordinary progressive, single-plane pictures.
+ */
+const startsOrderedIdr = (header: H264SliceHeader): boolean => {
+  const { sps: { info: sps }, pps: { info: pps } } = header.configuration;
+  return header.isIdr && header.firstMbInSlice === 0 &&
+    sps.frameMbsOnly && !sps.separateColourPlane && pps.numSliceGroups === 1 &&
+    !pps.redundantPicCntPresent &&
+    (sps.profileIdc === 77 || sps.profileIdc === 100 ||
+      (sps.profileIdc === 66 && (sps.profileCompatibility & 0x40) !== 0));
+};
+
 const appendNal = (picture: PendingPicture, nal: Uint8Array) => {
   if (
     picture.nalUnits.length >= MAX_NAL_UNITS ||
@@ -62,6 +75,7 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
   const depacketizer = createH264Depacketizer(payloadType, format.packetizationMode);
   let store = createH264ParameterSetStore(format);
   let source: number | undefined;
+  let firstBatch = true;
   let lastTimestamp: number | undefined;
   let pending: PendingPicture | undefined;
   let activeConfiguration: H264Configuration | undefined;
@@ -119,6 +133,8 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
   const process = (batches: readonly H264NalBatch[]): H264AccessUnit[] => {
     const output: H264AccessUnit[] = [];
     for (const batch of batches) {
+      const initial = firstBatch;
+      firstBatch = false;
       if (batch.discontinuity) {
         discard();
       }
@@ -165,7 +181,8 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
               }
             }
             if (!pending || pending.timestamp !== timestamp) {
-              pending = newPicture(timestamp, knownStart);
+              const initialIdr = initial && lastTimestamp === undefined && startsOrderedIdr(header);
+              pending = newPicture(timestamp, knownStart || initialIdr);
             }
             pending.header ??= header;
             pending.hasMacroblockZero ||= header.firstMbInSlice === 0;
