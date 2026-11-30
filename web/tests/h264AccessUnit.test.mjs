@@ -381,9 +381,9 @@ test('bounds the number of retained NAL units in aggregate packets', () => {
   }
 });
 
-const pictures = (withParameterSets = false) => {
+const pictures = (withParameterSets = false, units = fixture) => {
   const parameterSets = withParameterSets
-    ? ';sprop-parameter-sets=' + fixture[0].slice(1, 3).map((nal) => Buffer.from(nal).toString('base64')).join(',')
+    ? ';sprop-parameter-sets=' + units[0].slice(1, 3).map((nal) => Buffer.from(nal).toString('base64')).join(',')
     : '';
   return createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1' + parameterSets)).push;
 };
@@ -426,6 +426,128 @@ test('uses slice identity to separate pictures with equal RTP timestamps', () =>
   assert.deepEqual(first.nalUnits, idr);
   const [next] = push(packet(stap(...idr.slice(3)), { sequence: 3 }));
   assert.deepEqual(next.nalUnits, predicted);
+});
+
+test('starts with an ordered IDR without an in-band prefix when SDP supplies parameter sets', () => {
+  const push = pictures(true);
+  const [idr, predicted] = fixture;
+  /* Each slice has a marker, but the picture is not emitted early. */
+  assert.deepEqual(push(packet(idr[3])), []);
+  assert.deepEqual(push(packet(idr[4], { sequence: 2 })), []);
+  const [first] = push(packet(stap(...predicted), { sequence: 3, timestamp: 9100 }));
+  assert.deepEqual(first.nalUnits, idr.slice(3));
+  assert.equal(first.isIdr, true);
+  assert.equal(first.discontinuity, true);
+});
+
+/* Main and High profile fixtures generated with FFmpeg 7.1.5 and libx264.
+ * For each profile, encode two frames from a red 32 by 32 image at 10 FPS:
+ *
+ * ffmpeg -f lavfi -i color=red:s=32x32:r=10 -frames:v 2 -c:v libx264 \
+ *   -preset medium -profile:v main \
+ *   -x264-params bframes=0:slices=2:aud=1:repeat-headers=1:scenecut=0 \
+ *   -f h264 main.h264
+ *
+ * Replace main with high for the High profile fixture.
+ * Split the Annex B NAL units and omit the encoder user-data SEI.
+ */
+const orderedProfileFixtures = [
+  {
+    profile: 77,
+    units: [
+      ['CRA=', 'Z01ACtkJbARAAAADAEAAAAUDxImS', 'aOvDyyA=',
+        'ZYiEDv/+46v4FNGvoc93pFE3r/RjwQ==', 'ZWIhA7/+46v4FNGvoc93pFE3r/RjwQ=='],
+      ['CTA=', 'QZo7EN/+uA==', 'QWaOxDf//rg=']
+    ]
+  },
+  {
+    profile: 100,
+    units: [
+      ['CRA=', 'Z2QACqyyEtgIgAAAAwCAAAAKB4kTJA==', 'aOvDyyLA',
+        'ZYiEDv/+46v4FNGvoc93pFE3r/RjwQ==', 'ZWIhA7/+46v4FNGvoc93pFE3r/RjwQ=='],
+      ['CTA=', 'QZo7EN/+uA==', 'QWaOxDf//rg=']
+    ]
+  }
+];
+
+for (const { profile, units } of orderedProfileFixtures) {
+  test(`accepts an initial ordered IDR with profile_idc ${profile}`, () => {
+    const [idr, predicted] = units.map((unit) =>
+      unit.map((nal) => Uint8Array.from(Buffer.from(nal, 'base64')))
+    );
+    const push = pictures(true, [idr, predicted]);
+    assert.deepEqual(push(packet(idr[3])), []);
+    assert.deepEqual(push(packet(idr[4], { sequence: 2 })), []);
+    const [first] = push(packet(stap(...predicted), { sequence: 3, timestamp: 9100 }));
+    assert.deepEqual(first.nalUnits, idr.slice(3));
+    assert.equal(first.configuration.sps.info.profileIdc, profile);
+    assert.equal(first.isIdr, true);
+    assert.equal(first.discontinuity, true);
+  });
+}
+
+test('does not infer an initial IDR boundary for unconstrained Baseline', () => {
+  const [idr, predicted] = fixture;
+  const sps = new Uint8Array(idr[1]);
+  sps[2] &= ~0x40;
+  const parameterSets = [sps, idr[2]].map((nal) => Buffer.from(nal).toString('base64')).join(',');
+  const format = parseH264Format('packetization-mode=1;sprop-parameter-sets=' + parameterSets);
+  const { push } = createH264AccessUnitAssembler(96, format);
+  assert.deepEqual(push(packet(stap(...idr.slice(3)))), []);
+  assert.deepEqual(push(packet(stap(...predicted), { sequence: 2, timestamp: 9100 })), []);
+  assert.deepEqual(push(packet(stap(idr[0], ...idr.slice(3)), { sequence: 3, timestamp: 18100 })), []);
+  const [first] = push(packet(stap(...predicted), { sequence: 4, timestamp: 27100 }));
+  assert.equal(first.timestamp, 18100);
+  assert.equal(first.discontinuity, true);
+});
+
+test('does not release the initial ordered IDR across a sequence gap', () => {
+  const push = pictures(true);
+  const [idr, predicted] = fixture;
+  assert.deepEqual(push(packet(idr[3])), []);
+  assert.deepEqual(push(packet(stap(...predicted), { sequence: 3, timestamp: 9100 })), []);
+  assert.deepEqual(push(packet(stap(...idr), { sequence: 4, timestamp: 18100 })), []);
+  const [first] = push(packet(stap(...predicted), { sequence: 5, timestamp: 27100 }));
+  assert.equal(first.timestamp, 18100);
+  assert.equal(first.discontinuity, true);
+});
+
+test('accepts the first complete ordered IDR after a damaged startup batch', () => {
+  const push = pictures(true);
+  const [idr, predicted] = fixture;
+  const nal = idr[3];
+  assert.deepEqual(push(packet(fu(nal[0], 0x80, nal.subarray(1, 7)), {
+    marker: false
+  })), []);
+  assert.deepEqual(push(packet(fu(nal[0], 0x40, nal.subarray(13)), {
+    sequence: 3
+  })), []);
+  assert.deepEqual(push(packet(stap(...idr.slice(3)), {
+    sequence: 4, timestamp: 9100
+  })), []);
+  const [first] = push(packet(stap(...predicted), { sequence: 5, timestamp: 18100 }));
+  assert.deepEqual(first.nalUnits, idr.slice(3));
+  assert.equal(first.timestamp, 9100);
+  assert.equal(first.isIdr, true);
+  assert.equal(first.discontinuity, true);
+});
+
+test('does not reuse the initial IDR exception after a complete batch and packet loss', () => {
+  const push = pictures(true);
+  const [idr, predicted] = fixture;
+  assert.deepEqual(push(packet(stap(...predicted))), []);
+  assert.deepEqual(push(packet(predicted[1], { sequence: 3 })), []);
+  assert.deepEqual(push(packet(stap(...idr.slice(3)), {
+    sequence: 4, timestamp: 9100
+  })), []);
+  assert.deepEqual(push(packet(stap(...predicted), {
+    sequence: 5, timestamp: 18100
+  })), []);
+  assert.deepEqual(push(packet(stap(...idr), { sequence: 6, timestamp: 27100 })), []);
+  const [first] = push(packet(stap(...predicted), { sequence: 7, timestamp: 36100 }));
+  assert.equal(first.timestamp, 27100);
+  assert.equal(first.isIdr, true);
+  assert.equal(first.discontinuity, true);
 });
 
 test('does not recover from an IDR that started before reception', () => {
