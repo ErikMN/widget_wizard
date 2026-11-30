@@ -6,8 +6,11 @@ import { useScreenSizes } from '../../helpers/hooks.jsx';
  * The player container will automatically limit it's own height based on the
  * available width (keeping aspect ratio).
  */
-export const Limiter = forwardRef<HTMLDivElement, PropsWithChildren>(
-  ({ children }, ref) => {
+export const Limiter = forwardRef<
+  HTMLDivElement,
+  PropsWithChildren<{ readonly showPlayButton?: boolean }>
+>(
+  ({ children, showPlayButton }, ref) => {
     /* Screen size */
     const { isMobile } = useScreenSizes();
 
@@ -25,7 +28,10 @@ export const Limiter = forwardRef<HTMLDivElement, PropsWithChildren>(
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: isMobile ? 'stretch' : 'center',
-          height: '100%'
+          height: '100%',
+          /* Keep the stopped Play button above the overlay interaction surface. */
+          zIndex: showPlayButton ? 6 : undefined,
+          pointerEvents: showPlayButton ? 'none' : undefined
         }}
       >
         {children}

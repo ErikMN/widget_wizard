@@ -1,14 +1,19 @@
 import React from 'react';
 import VideocamOffIcon from '@mui/icons-material/VideocamOff';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import IconButton from '@mui/material/IconButton';
 
 interface NoVideoIndicatorProps {
   readonly snapshotUrl?: string;
+  readonly onPlay?: () => void;
 }
 
 export const NoVideoIndicator: React.FC<NoVideoIndicatorProps> = ({
-  snapshotUrl
+  snapshotUrl,
+  onPlay
 }) => (
   <div
+    onWheel={onPlay ? (event) => event.stopPropagation() : undefined}
     style={{
       position: 'absolute',
       top: 0,
@@ -18,7 +23,8 @@ export const NoVideoIndicator: React.FC<NoVideoIndicatorProps> = ({
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'center',
-      pointerEvents: 'none',
+      /* Do not pass input to hidden overlay controls while stopped. */
+      pointerEvents: onPlay ? 'auto' : 'none',
       color: 'rgba(255,255,255,0.7)',
       backgroundColor: 'black' /* Make sure the video area is black */
     }}
@@ -36,6 +42,29 @@ export const NoVideoIndicator: React.FC<NoVideoIndicatorProps> = ({
         }}
       />
     )}
-    <VideocamOffIcon sx={{ fontSize: 72, position: 'relative' }} />
+    {onPlay ? (
+      <>
+        <VideocamOffIcon
+          sx={{ position: 'absolute', top: 16, right: 16, fontSize: 32 }}
+        />
+        <IconButton
+          aria-label="Play stream"
+          onClick={onPlay}
+          sx={{
+            position: 'relative',
+            width: 80,
+            height: 80,
+            color: 'white',
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
+            '&.Mui-focusVisible': { outline: '2px solid white' }
+          }}
+        >
+          <PlayArrowIcon sx={{ fontSize: 56 }} />
+        </IconButton>
+      </>
+    ) : (
+      <VideocamOffIcon sx={{ fontSize: 72, position: 'relative' }} />
+    )}
   </div>
 );

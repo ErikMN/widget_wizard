@@ -319,6 +319,8 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     /* Screen size */
     const { isMobile } = useScreenSizes();
 
+    const showPlayButton = !host && Boolean(hostname);
+
     const onPlayStop = useCallback(() => {
       if (host) {
         setStoppedSnapshotUrl(
@@ -488,7 +490,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
           </div>
         )}
         <SystemStatsOverlay visible={systemStatsVisible}>
-          <Limiter ref={limiterRef}>
+          <Limiter ref={limiterRef} showPlayButton={showPlayButton}>
             <Container aspectRatio={naturalAspectRatio}>
               <Layer>
                 <PlaybackArea
@@ -512,7 +514,10 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
               {/* No video indicator */}
               <Layer>
                 {(!host || ended) && (
-                  <NoVideoIndicator snapshotUrl={stoppedSnapshotUrl} />
+                  <NoVideoIndicator
+                    snapshotUrl={stoppedSnapshotUrl}
+                    onPlay={showPlayButton ? onPlayStop : undefined}
+                  />
                 )}
               </Layer>
             </Container>
