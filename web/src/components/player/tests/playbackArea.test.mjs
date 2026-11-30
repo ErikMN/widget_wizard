@@ -102,6 +102,9 @@ before(async () => {
           if (id.startsWith('@mui/icons-material/')) {
             return '\0playback-area-test:icon';
           }
+          if (id === '@mui/material/IconButton') {
+            return '\0playback-area-test:play-button';
+          }
           if (id === '@mui/material/Tooltip') {
             return '\0playback-area-test:tooltip';
           }
@@ -152,6 +155,11 @@ before(async () => {
           }
           if (id === '\0playback-area-test:icon') {
             return 'export default () => null;';
+          }
+          if (id === '\0playback-area-test:play-button') {
+            return `import React from 'react';
+              export default ({ children, onClick, 'aria-label': label }) =>
+                React.createElement('button', { onClick, 'aria-label': label }, children);`;
           }
           if (id === '\0playback-area-test:tooltip') {
             return 'export default ({ children }) => children;';
@@ -1038,11 +1046,12 @@ const readStoppedSnapshot = (view) =>
     (element) => element.style.backgroundImage.includes('/axis-cgi/jpg/image.cgi')
   );
 
-test('explicit stop displays one faded live snapshot and play removes it', () => {
+test('explicit stop displays one faded live snapshot and the centered Play button restarts it', () => {
   const view = mountCustomPlayer();
   const stream = globalThis.__mp4Playback;
   assert.ok(stream);
   assert.equal(readStoppedSnapshot(view), undefined);
+  assert.equal(view.queryByRole('button', { name: 'Play stream' }), null);
 
   testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
   assert.equal(stream.stopped, true);
@@ -1050,6 +1059,11 @@ test('explicit stop displays one faded live snapshot and play removes it', () =>
   assert.ok(snapshot);
   assert.equal(snapshot.style.opacity, '0.4');
   assert.equal(snapshot.style.backgroundSize, 'contain');
+  assert.equal(snapshot.parentElement.style.pointerEvents, 'auto');
+  const limiter = Array.from(view.container.querySelectorAll('div')).find(
+    (element) => element.style.zIndex === '6'
+  );
+  assert.ok(limiter?.contains(snapshot));
   const url = new URL(snapshot.style.backgroundImage.slice(4, -1).replace(/^["']|["']$/g, ''));
   assert.equal(url.origin, 'https://camera');
   assert.equal(url.searchParams.get('camera'), '2');
@@ -1057,10 +1071,51 @@ test('explicit stop displays one faded live snapshot and play removes it', () =>
   assert.equal(url.searchParams.get('audio'), '0');
   assert.ok(Number(url.searchParams.get('timestamp')) > 0);
 
-  testing.fireEvent.click(view.getByRole('button', { name: 'Play' }));
+  assert.ok(view.getByRole('button', { name: 'Play', exact: true }));
+  testing.fireEvent.click(view.getByRole('button', { name: 'Play stream' }));
   assert.equal(readStoppedSnapshot(view), undefined);
+  assert.equal(view.queryByRole('button', { name: 'Play stream' }), null);
   assert.notEqual(globalThis.__mp4Playback, stream);
   assert.equal(globalThis.__mp4Playback.stopped, false);
+  assert.equal(limiter.style.zIndex, '');
+  assert.equal(limiter.style.pointerEvents, '');
+});
+
+test('stopped playback blocks wheel events from reaching global overlay controls', () => {
+  const view = mountCustomPlayer();
+  let wheelEvents = 0;
+  const onWheel = () => { wheelEvents++; };
+  window.addEventListener('wheel', onWheel);
+
+  try {
+    testing.fireEvent.wheel(globalThis.__mp4Playback.video);
+    assert.equal(wheelEvents, 1);
+
+    testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
+    const snapshot = readStoppedSnapshot(view);
+    assert.ok(snapshot);
+    testing.fireEvent.wheel(snapshot);
+    testing.fireEvent.wheel(view.getByRole('button', { name: 'Play stream' }));
+    assert.equal(wheelEvents, 1);
+
+    testing.fireEvent.click(view.getByRole('button', { name: 'Play stream' }));
+    testing.fireEvent.wheel(globalThis.__mp4Playback.video);
+    assert.equal(wheelEvents, 2);
+  } finally {
+    window.removeEventListener('wheel', onWheel);
+  }
+});
+
+test('the control bar Play button also restarts stopped playback', () => {
+  const view = mountCustomPlayer();
+  const stream = globalThis.__mp4Playback;
+  testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
+  assert.ok(view.getByRole('button', { name: 'Play stream' }));
+  testing.fireEvent.click(view.getByRole('button', { name: 'Play', exact: true }));
+  assert.equal(view.queryByRole('button', { name: 'Play stream' }), null);
+  assert.equal(readStoppedSnapshot(view), undefined);
+  assert.equal(stream.stopped, true);
+  assert.notEqual(globalThis.__mp4Playback, stream);
 });
 
 test('changing camera while stopped clears the snapshot without starting playback', () => {
@@ -1089,6 +1144,7 @@ test('recording stop and stream failure do not display a live snapshot', () => {
   const live = mountCustomPlayer();
   testing.act(() => globalThis.__mp4Playback.onEnded(false));
   assert.equal(readStoppedSnapshot(live), undefined);
+  assert.equal(live.queryByRole('button', { name: 'Play stream' }), null);
 });
 
 test('automatic suspension does not request a snapshot or restart an explicitly stopped stream', () => {

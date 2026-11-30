@@ -112,7 +112,10 @@ report dimensions and common startup metrics. HTTP MP4 reports an
 open-ended media timeline. Neither supplies a placeholder volume.
 
 Stopping or hiding the page closes the connection. An explicit Stop on a
-live stream displays a faded JPEG snapshot behind the no-video icon.
+live stream displays a faded JPEG snapshot with a no-video icon in the
+upper-right corner. The centered Play button restarts playback using
+the same action as the control bar. The stopped indicator blocks pointer
+and wheel input to the covered overlay controls.
 The snapshot uses the current camera and image settings, and is cleared
 on restart or a change of stream settings. A failed snapshot request
 leaves the black background. Recording playback and automatic suspension
@@ -255,6 +258,9 @@ Confirm both runs request equivalent media tracks before comparing results.
 Check the original formats and AV1 where supported. Exercise Play,
 Stop, Refresh, channel and resolution changes, FPS changes, page
 visibility, snapshots, fullscreen and overlay geometry.
+With the PTZ crosshair enabled, verify that dragging and wheel zoom do
+not operate through the stopped image, and that both Play buttons work.
+Repeat in fullscreen and mobile layouts, then check PTZ after restarting.
 For H.264, include variable frame intervals and B-frames where
 available. Check audio volume, startup synchronization and drift,
 including an audio request on a device that advertises video only.
