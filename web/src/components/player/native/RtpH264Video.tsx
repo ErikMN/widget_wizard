@@ -5,6 +5,7 @@ import React, {
   useRef
 } from 'react';
 import { startH264VideoStream } from './rtsp/h264/h264VideoStream';
+import { startVideoOnCanPlay } from './startVideoOnCanPlay';
 import type {
   PlaybackProperties,
   PlaybackTimeline,
@@ -101,6 +102,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       };
       const detach = () => {
         ended = true;
+        stopCanPlay();
         metrics = {};
         readTransport = undefined;
         readAudio = undefined;
@@ -113,6 +115,7 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
           onEnded(retry);
         }
       };
+      const stopCanPlay = startVideoOnCanPlay(video);
       video.addEventListener('playing', onVideoPlaying);
       video.addEventListener('resize', report);
       const onRecordingClock = ({ range, mediaOrigin }: RecordingClock) => {

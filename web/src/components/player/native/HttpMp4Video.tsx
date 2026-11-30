@@ -5,6 +5,7 @@ import React, {
   useRef
 } from 'react';
 import { startHttpMp4Stream } from './httpMp4Stream';
+import { startVideoOnCanPlay } from './startVideoOnCanPlay';
 import type {
   PlaybackProperties,
   PlaybackTimeline,
@@ -74,9 +75,11 @@ export const HttpMp4Video = forwardRef<HTMLVideoElement, HttpMp4VideoProps>(
 
       const detach = () => {
         active = false;
+        stopCanPlay();
         video.removeEventListener('playing', handlePlaying);
         video.removeEventListener('resize', reportDimensions);
       };
+      const stopCanPlay = startVideoOnCanPlay(video);
       video.addEventListener('playing', handlePlaying);
       video.addEventListener('resize', reportDimensions);
       const stop = startHttpMp4Stream(
