@@ -25,6 +25,9 @@
     "allowJs": true
   },
   "include": ["src"],
-  "exclude": ["src/components/privacymask/tests/*.test.mjs"],
+  "exclude": [
+    "src/components/player/tests",
+    "src/components/privacymask/tests/*.test.mjs"
+  ],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

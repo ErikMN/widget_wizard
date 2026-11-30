@@ -228,9 +228,10 @@ limiter changes the image position without changing its size.
 ## Verification
 
 Run `yarn lint && yarn test && yarn build` in the `web` directory.
+Player tests and their fixture notes are in the sibling `tests` directory.
 `h264StreamTiming.test.mjs` exercises real libx264 pictures with variable
 frame intervals and HRD timing through RTP parsing, picture assembly and
-the track timeline. The [fixture notes](../../../../tests/fixtures/h264-timing.md)
+the track timeline. The [fixture notes](../tests/fixtures/h264-timing.md)
 record the FFmpeg commands and reference timestamps. These tests do not
 verify browser decoding or camera interoperability.
 

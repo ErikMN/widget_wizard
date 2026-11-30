@@ -63,7 +63,7 @@
     "deploy": "make -C ../ deployweb",
     "license": "license-checker --json",
     "lint": "eslint .",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs src/components/privacymask/tests/*.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs src/components/player/tests/*.test.mjs src/components/privacymask/tests/*.test.mjs",
     "format": "npx prettier --write .",
     "stylelint": "npx stylelint './src/**/*.css'",
     "checkupdate": "npx npm-check-updates",

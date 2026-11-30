@@ -37,7 +37,7 @@ Complete samples are emitted immediately without buffering.
 Create a new timeline after a seek or reconnect. The caller synchronizes
 its origin with the video track before muxing (RFC 3640 section 3.2).
 
-The [AAC fixture notes](../../../../tests/fixtures/aac-timing.md) describe
+The [AAC fixture notes](../tests/fixtures/aac-timing.md) describe
 the real FFmpeg frames used in the depacketizer regression tests.
 See also the upstream [AAC parser](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/streams/src/components/aacdepay/parser.ts).
 
