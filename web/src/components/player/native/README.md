@@ -153,7 +153,8 @@ fragmented MP4 data using the response MIME type.
 
 Each buffer append or removal completes before another begins.
 The helper retains about ten seconds of played media and pauses reading
-when more than ten seconds are buffered ahead of the playhead.
+when more than ten seconds are buffered ahead of the playhead, counting
+media in all ranges without counting gaps.
 Old data is removed in intervals of at least one second.
 If an append exceeds the buffer quota, older played media is reclaimed
 while retaining five seconds behind the playhead, and the append is

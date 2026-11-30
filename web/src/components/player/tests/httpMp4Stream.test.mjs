@@ -290,6 +290,76 @@ test('waits for playback to advance and removes old buffered media', async () =>
   await until(() => !stream.body.locked);
 });
 
+test('throttles reads using the total buffered duration across gaps', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.complete = false;
+    stream.push(1);
+    await until(() => stream.source.buffer.updating);
+
+    stream.source.buffer.ranges = [[0, 4], [8, 16]];
+    stream.push(2);
+    stream.source.buffer.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1]]);
+
+    stream.video.currentTime = 2;
+    stream.video.dispatchEvent(new Event('timeupdate'));
+    await until(() => stream.source.buffer.operations.length === 2);
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1], ['append', 2]]);
+  } finally {
+    stream.stop();
+    await until(() => !stream.body.locked);
+  }
+});
+
+test('stopping while throttled before a future range cancels the read loop', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.complete = false;
+    stream.push(1);
+    await until(() => stream.source.buffer.updating);
+
+    stream.source.buffer.ranges = [[5, 16]];
+    stream.push(2);
+    stream.source.buffer.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1]]);
+
+    stream.stop();
+    await until(() => !stream.body.locked);
+    stream.video.currentTime = 8;
+    stream.video.dispatchEvent(new Event('timeupdate'));
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1]]);
+    assert.deepEqual(stream.endReports, []);
+  } finally {
+    stream.stop();
+    await until(() => !stream.body.locked);
+  }
+});
+
+test('does not count played ranges or gaps toward the read limit', async () => {
+  const stream = setup();
+  try {
+    await until(() => stream.revoked === 1);
+    stream.source.buffer.complete = false;
+    stream.push(1);
+    await until(() => stream.source.buffer.updating);
+
+    stream.video.currentTime = 8;
+    stream.source.buffer.ranges = [[0, 4], [6, 10], [20, 27]];
+    stream.push(2);
+    stream.source.buffer.finish();
+    await until(() => stream.source.buffer.operations.length === 2);
+    assert.deepEqual(stream.source.buffer.operations, [['append', 1], ['append', 2]]);
+  } finally {
+    stream.stop();
+    await until(() => !stream.body.locked);
+  }
+});
+
 test('reclaims older played media and retries a quota-limited append once', async () => {
   const stream = setup();
   await until(() => stream.revoked === 1);

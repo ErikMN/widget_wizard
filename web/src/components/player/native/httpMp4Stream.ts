@@ -56,13 +56,22 @@ const waitForEvent = (
     }
   });
 
-const bufferAhead = (buffered: TimeRanges, time: number): number => {
+const contiguousBufferAhead = (buffered: TimeRanges, time: number): number => {
   for (let i = 0; i < buffered.length; i++) {
     if (buffered.start(i) <= time && time < buffered.end(i)) {
       return buffered.end(i) - time;
     }
   }
   return 0;
+};
+
+/* Count all media ahead of playback without counting the gaps between ranges. */
+const totalBufferedAhead = (buffered: TimeRanges, time: number): number => {
+  let seconds = 0;
+  for (let i = 0; i < buffered.length; i++) {
+    seconds += Math.max(0, buffered.end(i) - Math.max(time, buffered.start(i)));
+  }
+  return seconds;
 };
 
 /* Own one HTTP request and its MediaSource for the lifetime of the stream. */
@@ -174,21 +183,21 @@ export const startHttpMp4Stream = (
        */
       const removePlayed = async (end: number) => {
         const time = video.currentTime;
-        const ahead = bufferAhead(buffer.buffered, time);
+        const ahead = contiguousBufferAhead(buffer.buffered, time);
         await waitForEvent(buffer, 'updateend', signal, () => {
           buffer.remove(0, end);
         });
         signal.throwIfAborted();
         const currentTime = video.currentTime;
         if (ahead > 0 && currentTime >= time && currentTime < time + ahead &&
-            bufferAhead(buffer.buffered, currentTime) === 0) {
+            contiguousBufferAhead(buffer.buffered, currentTime) === 0) {
           throw new Error('HTTP MP4 buffer removal reached the playhead');
         }
       };
 
       while (!signal.aborted) {
         /* Do not accumulate media indefinitely if playback cannot keep up. */
-        while (bufferAhead(buffer.buffered, video.currentTime) > BUFFER_AHEAD) {
+        while (totalBufferedAhead(buffer.buffered, video.currentTime) > BUFFER_AHEAD) {
           await waitForEvent(video, 'timeupdate', signal);
           signal.throwIfAborted();
         }
