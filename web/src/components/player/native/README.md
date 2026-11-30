@@ -91,6 +91,11 @@ invalidates previous playback properties.
 `usePlaybackProperties.ts` ignores reports from inactive or terminated
 requests and retains the last known aspect ratio while a stream starts.
 
+HTTP MP4 and RTP H.264 explicitly request playback on `canplay`, rather
+than rely on the browser's automatic playback buffering decision.
+This follows the upstream video adapters. Playback starts muted;
+audio preferences are applied after the first playback report.
+
 Playback reports contain the media element and its intrinsic dimensions.
 An optional initial volume enables the audio controls.
 Save the user's volume and mute preferences independently of the active

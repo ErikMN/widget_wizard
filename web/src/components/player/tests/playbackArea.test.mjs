@@ -425,6 +425,56 @@ test('selects native HTTP MP4 playback and cleans up replaced requests', () => {
   assert.equal(globalThis.__h264Playback.video, current.ref.current);
 });
 
+test('starts native video explicitly on canplay and detaches on replacement', () => {
+  for (const format of ['MP4_H264', 'MP4_AV1', 'RTP_H264']) {
+    const current = mount(format);
+    const video = current.ref.current;
+    let calls = 0;
+    let paused = true;
+    Object.defineProperty(video, 'paused', { get: () => paused });
+    video.play = () => {
+      calls++;
+      paused = false;
+      return Promise.resolve();
+    };
+
+    assert.equal(calls, 0);
+    assert.equal(video.muted, true);
+    video.dispatchEvent(new window.Event('canplay'));
+    assert.equal(calls, 1);
+    video.dispatchEvent(new window.Event('canplay'));
+    assert.equal(calls, 1);
+
+    current.rerender({
+      request: { ...current.props.request, refresh: 1 }
+    });
+    paused = true;
+    video.dispatchEvent(new window.Event('canplay'));
+    assert.equal(calls, 1);
+    current.view.unmount();
+  }
+});
+
+test('native video stops handling canplay after stream failure', () => {
+  for (const format of ['MP4_H264', 'RTP_H264']) {
+    const current = mount(format);
+    const stream =
+      format === 'RTP_H264'
+        ? globalThis.__h264Playback
+        : globalThis.__mp4Playback;
+    let calls = 0;
+    stream.video.play = () => {
+      calls++;
+      return Promise.resolve();
+    };
+
+    stream.onEnded(false);
+    stream.video.dispatchEvent(new window.Event('canplay'));
+    assert.equal(calls, 0);
+    current.view.unmount();
+  }
+});
+
 test('replaces the native RTSP session when seeking', () => {
   const current = mount('RTP_H264');
   const previous = current.ref.current;
