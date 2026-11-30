@@ -6,16 +6,26 @@ let server;
 let createRtcpTrackClock;
 let rtcpClockOffset;
 before(async () => {
-  server = await createServer({ configFile: false, server: { middlewareMode: true } });
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true }
+  });
   const base = '/src/components/player/native/rtsp';
-  ({ createRtcpTrackClock } = await server.ssrLoadModule(base + '/rtcpTrackClock.ts'));
+  ({ createRtcpTrackClock } = await server.ssrLoadModule(
+    base + '/rtcpTrackClock.ts'
+  ));
   ({ rtcpClockOffset } = await server.ssrLoadModule(base + '/rtcpClock.ts'));
 });
 after(async () => server?.close());
 
 const report = (ssrc, rtpTimestamp, ntpSeconds, ntpFraction = 0) => ({
-  type: 'senderReport', ssrc, rtpTimestamp, ntpSeconds, ntpFraction,
-  packetCount: 1, octetCount: 100
+  type: 'senderReport',
+  ssrc,
+  rtpTimestamp,
+  ntpSeconds,
+  ntpFraction,
+  packetCount: 1,
+  octetCount: 100
 });
 
 test('retains a sender report received before the RTP source and media anchor', () => {
@@ -26,7 +36,12 @@ test('retains a sender report received before the RTP source and media anchor', 
   clock.bindSource(1);
   assert.equal(clock.getAnchor(), undefined);
   clock.setAnchor(180000);
-  assert.deepEqual(clock.getAnchor(), { ssrc: 1, timestamp: 180000, clockRate: 90000, report: early });
+  assert.deepEqual(clock.getAnchor(), {
+    ssrc: 1,
+    timestamp: 180000,
+    clockRate: 90000,
+    report: early
+  });
 });
 
 test('waits for a matching usable report after the media anchor', () => {
@@ -38,7 +53,12 @@ test('waits for a matching usable report after the media anchor', () => {
   assert.equal(clock.getAnchor(), undefined);
   const matching = report(0, 0, 0, 1);
   clock.pushReport(matching);
-  assert.deepEqual(clock.getAnchor(), { ssrc: 0, timestamp: 0, clockRate: 48000, report: matching });
+  assert.deepEqual(clock.getAnchor(), {
+    ssrc: 0,
+    timestamp: 0,
+    clockRate: 48000,
+    report: matching
+  });
 });
 
 test('discards the unbound candidate if it belongs to another source', () => {

@@ -5,7 +5,11 @@ import React, {
   useRef
 } from 'react';
 import { startH264VideoStream } from './rtsp/h264/h264VideoStream';
-import type { PlaybackProperties, PlaybackTimeline, StreamMetrics } from './types';
+import type {
+  PlaybackProperties,
+  PlaybackTimeline,
+  StreamMetrics
+} from './types';
 import type { RecordingClock } from './rtsp/recordingClock';
 import type { StreamUrls } from './streamUrls';
 
@@ -21,7 +25,18 @@ interface RtpH264VideoProps {
 
 /* The video belongs to one playback request. */
 export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
-  ({ urls, offset, audio = false, recording = false, autoRetry = false, onPlaying, onEnded }, ref) => {
+  (
+    {
+      urls,
+      offset,
+      audio = false,
+      recording = false,
+      autoRetry = false,
+      onPlaying,
+      onEnded
+    },
+    ref
+  ) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useImperativeHandle(ref, () => videoRef.current!, []);
     const url = urls?.url;
@@ -41,26 +56,41 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
       let height = 0;
       /* Live playback uses the media element clock without a recording range. */
       let timeline: PlaybackTimeline | undefined = recording
-        ? undefined : { readCurrentTime: () => video.currentTime };
+        ? undefined
+        : { readCurrentTime: () => video.currentTime };
       let reportedTimeline: PlaybackTimeline | undefined;
       let metrics: StreamMetrics = {};
       let readTransport: (() => StreamMetrics) | undefined;
       let readAudio: (() => StreamMetrics) | undefined;
-      const readMetrics = () => ended ? {} : {
-        ...metrics, ...readTransport?.(), ...readAudio?.(),
-        ...(hasAudio ? { audioMuted: video.muted } : {})
-      };
+      const readMetrics = () =>
+        ended
+          ? {}
+          : {
+              ...metrics,
+              ...readTransport?.(),
+              ...readAudio?.(),
+              ...(hasAudio ? { audioMuted: video.muted } : {})
+            };
       const report = () => {
-        if (ended || !playing || !video.videoWidth || !video.videoHeight ||
-            (width === video.videoWidth && height === video.videoHeight &&
-              timeline === reportedTimeline)) {
+        if (
+          ended ||
+          !playing ||
+          !video.videoWidth ||
+          !video.videoHeight ||
+          (width === video.videoWidth &&
+            height === video.videoHeight &&
+            timeline === reportedTimeline)
+        ) {
           return;
         }
         width = video.videoWidth;
         height = video.videoHeight;
         reportedTimeline = timeline;
         onPlaying({
-          el: video, width, height, readMetrics,
+          el: video,
+          width,
+          height,
+          readMetrics,
           ...(hasAudio ? { volume: video.muted ? 0 : video.volume } : {}),
           ...(timeline ? { timeline } : {})
         });
@@ -97,15 +127,22 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
           readCurrentTime: () => elapsed(video.currentTime),
           readBufferedTime: () => {
             const ranges = video.buffered;
-            return ranges.length ? elapsed(ranges.end(ranges.length - 1)) : undefined;
+            return ranges.length
+              ? elapsed(ranges.end(ranges.length - 1))
+              : undefined;
           }
         };
         report();
       };
       const stop = startH264VideoStream(
-        video, { url, websocketUrl, tokenUrl }, offset, onStreamEnded,
+        video,
+        { url, websocketUrl, tokenUrl },
+        offset,
+        onStreamEnded,
         {
-          audio, recording, autoRetry,
+          audio,
+          recording,
+          autoRetry,
           onAudioSelected: (selected) => {
             if (!ended) {
               hasAudio = selected;
@@ -135,7 +172,17 @@ export const RtpH264Video = forwardRef<HTMLVideoElement, RtpH264VideoProps>(
         detach();
         stop();
       };
-    }, [url, websocketUrl, tokenUrl, offset, audio, recording, autoRetry, onPlaying, onEnded]);
+    }, [
+      url,
+      websocketUrl,
+      tokenUrl,
+      offset,
+      audio,
+      recording,
+      autoRetry,
+      onPlaying,
+      onEnded
+    ]);
 
     return (
       <video

@@ -13,9 +13,7 @@ before(async () => {
     server: { middlewareMode: true }
   });
   ({ getStreamFormat, isStreamFormat, getAvailableStreamFormats } =
-    await server.ssrLoadModule(
-      '/src/components/player/native/types.ts'
-    ));
+    await server.ssrLoadModule('/src/components/player/native/types.ts'));
 });
 
 after(async () => {
@@ -36,7 +34,10 @@ test('preserves all previously saved stream formats', () => {
 test('rejects unsupported and invalid saved formats', () => {
   for (const value of ['unknown', '', null, undefined, 123, {}]) {
     assert.equal(isStreamFormat(value), false);
-    assert.equal(getStreamFormat(value, 'MP4_H264', originalFormats), 'MP4_H264');
+    assert.equal(
+      getStreamFormat(value, 'MP4_H264', originalFormats),
+      'MP4_H264'
+    );
   }
 });
 
@@ -59,10 +60,14 @@ test('requires advertised AV1 and browser MP4 support', () => {
     );
   }
   assert.deepEqual(checked, []);
-  assert.deepEqual(
-    getAvailableStreamFormats('h264, AV1 ,jpeg', mediaSource),
-    ['MP4_H264', 'MP4_AV1', 'RTP_H264', 'RTP_JPEG', 'MJPEG', 'JPEG']
-  );
+  assert.deepEqual(getAvailableStreamFormats('h264, AV1 ,jpeg', mediaSource), [
+    'MP4_H264',
+    'MP4_AV1',
+    'RTP_H264',
+    'RTP_JPEG',
+    'MJPEG',
+    'JPEG'
+  ]);
   assert.deepEqual(checked, ['video/mp4; codecs="av01.0.08M.08"']);
   assert.deepEqual(
     getAvailableStreamFormats('h264,av1', unsupported),

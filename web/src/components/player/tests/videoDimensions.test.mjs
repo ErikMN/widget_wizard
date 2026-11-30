@@ -24,7 +24,12 @@ const container = { left: 100, top: 200 };
 const rect = (width, height) => ({ left: 120, top: 230, width, height });
 
 test('keeps the element size when its aspect ratio matches the stream', () => {
-  const actual = calculateVideoDimensions(1920, 1080, rect(960, 540), container);
+  const actual = calculateVideoDimensions(
+    1920,
+    1080,
+    rect(960, 540),
+    container
+  );
   assert.deepEqual(actual, {
     videoWidth: 1920,
     videoHeight: 1080,
@@ -36,7 +41,12 @@ test('keeps the element size when its aspect ratio matches the stream', () => {
 });
 
 test('excludes horizontal black bars from the overlay area', () => {
-  const actual = calculateVideoDimensions(1920, 1080, rect(960, 720), container);
+  const actual = calculateVideoDimensions(
+    1920,
+    1080,
+    rect(960, 720),
+    container
+  );
   assert.deepEqual(actual, {
     videoWidth: 1920,
     videoHeight: 1080,
@@ -48,7 +58,12 @@ test('excludes horizontal black bars from the overlay area', () => {
 });
 
 test('excludes vertical black bars from the overlay area', () => {
-  const actual = calculateVideoDimensions(1080, 1920, rect(800, 640), container);
+  const actual = calculateVideoDimensions(
+    1080,
+    1920,
+    rect(800, 640),
+    container
+  );
   assert.deepEqual(actual, {
     videoWidth: 1080,
     videoHeight: 1920,
@@ -84,7 +99,12 @@ test('retains zero-sized element bounds without dividing by zero', () => {
 });
 
 test('ignores small layout changes but detects stream resolution changes', () => {
-  const actual = calculateVideoDimensions(1920, 1080, rect(960, 540), container);
+  const actual = calculateVideoDimensions(
+    1920,
+    1080,
+    rect(960, 540),
+    container
+  );
   assert.equal(dimensionsEqual(actual, { ...actual, offsetX: 20.25 }), true);
   assert.equal(dimensionsEqual(actual, { ...actual, offsetX: 20.5 }), false);
   assert.equal(dimensionsEqual(actual, { ...actual, videoWidth: 1921 }), false);

@@ -46,10 +46,17 @@ export const parseH264SliceHeader = (
   if (!configuration) {
     return undefined;
   }
-  const { sps: { info: sps }, pps: { info: pps } } = configuration;
+  const {
+    sps: { info: sps },
+    pps: { info: pps }
+  } = configuration;
   const isIdr = (nal[0] & 0x1f) === 5;
   const nalRefIdc = (nal[0] >> 5) & 3;
-  if ((isIdr || sps.maxNumRefFrames === 0) && sliceType !== 2 && sliceType !== 4) {
+  if (
+    (isIdr || sps.maxNumRefFrames === 0) &&
+    sliceType !== 2 &&
+    sliceType !== 4
+  ) {
     throw new Error('Invalid H.264 intra picture slice type');
   }
   const colourPlaneId = sps.separateColourPlane ? reader.readBits(2) : 0;
@@ -63,7 +70,8 @@ export const parseH264SliceHeader = (
   const fieldPic = !sps.frameMbsOnly && reader.readFlag();
   const bottomField = fieldPic && reader.readFlag();
   const mbaffFrame = sps.mbAdaptiveFrameField && !fieldPic;
-  const pictureMbs = (sps.codedWidth / 16) * (sps.codedHeight / 16) / (fieldPic ? 2 : 1);
+  const pictureMbs =
+    ((sps.codedWidth / 16) * (sps.codedHeight / 16)) / (fieldPic ? 2 : 1);
   if (firstMbInSlice * (mbaffFrame ? 2 : 1) >= pictureMbs) {
     throw new Error('H.264 first macroblock is outside the picture');
   }
@@ -84,7 +92,9 @@ export const parseH264SliceHeader = (
       deltaPicOrderCnt1 = readPicOrderDelta(reader);
     }
   }
-  const redundantPicCnt = pps.redundantPicCntPresent ? reader.readUnsigned(127) : 0;
+  const redundantPicCnt = pps.redundantPicCntPresent
+    ? reader.readUnsigned(127)
+    : 0;
   if (reader.remaining === 0) {
     throw new Error('Truncated H.264 slice header');
   }
@@ -111,7 +121,10 @@ export const parseH264SliceHeader = (
  * The first macroblock address alone does not identify picture boundaries.
  * This comparison is not proof that all slices of either picture arrived.
  */
-export const startsNewH264Picture = (previous: H264SliceHeader, next: H264SliceHeader): boolean => {
+export const startsNewH264Picture = (
+  previous: H264SliceHeader,
+  next: H264SliceHeader
+): boolean => {
   if (previous.redundantPicCnt !== 0 || next.redundantPicCnt !== 0) {
     throw new Error('H.264 picture comparison requires primary slices');
   }
@@ -119,7 +132,9 @@ export const startsNewH264Picture = (previous: H264SliceHeader, next: H264SliceH
     previous.frameNum !== next.frameNum ||
     previous.configuration.pps.info.id !== next.configuration.pps.info.id ||
     previous.fieldPic !== next.fieldPic ||
-    (previous.fieldPic && next.fieldPic && previous.bottomField !== next.bottomField) ||
+    (previous.fieldPic &&
+      next.fieldPic &&
+      previous.bottomField !== next.bottomField) ||
     (previous.nalRefIdc === 0) !== (next.nalRefIdc === 0) ||
     previous.isIdr !== next.isIdr ||
     (previous.isIdr && next.isIdr && previous.idrPicId !== next.idrPicId)
@@ -129,12 +144,16 @@ export const startsNewH264Picture = (previous: H264SliceHeader, next: H264SliceH
   const previousPoc = previous.configuration.sps.info.picOrderCntType;
   const nextPoc = next.configuration.sps.info.picOrderCntType;
   if (previousPoc === 0 && nextPoc === 0) {
-    return previous.picOrderCntLsb !== next.picOrderCntLsb ||
-      previous.deltaPicOrderCntBottom !== next.deltaPicOrderCntBottom;
+    return (
+      previous.picOrderCntLsb !== next.picOrderCntLsb ||
+      previous.deltaPicOrderCntBottom !== next.deltaPicOrderCntBottom
+    );
   }
   if (previousPoc === 1 && nextPoc === 1) {
-    return previous.deltaPicOrderCnt0 !== next.deltaPicOrderCnt0 ||
-      previous.deltaPicOrderCnt1 !== next.deltaPicOrderCnt1;
+    return (
+      previous.deltaPicOrderCnt0 !== next.deltaPicOrderCnt0 ||
+      previous.deltaPicOrderCnt1 !== next.deltaPicOrderCnt1
+    );
   }
   return false;
 };

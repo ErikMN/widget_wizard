@@ -15,16 +15,16 @@ export interface QuantizationTables {
 
 /* JPEG stores quantization coefficients in zigzag order. */
 const LUMA_QUANTIZER = [
-  16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40,
-  26, 24, 22, 22, 24, 49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51,
-  56, 55, 64, 72, 92, 78, 64, 68, 87, 69, 55, 56, 80, 109, 81, 87,
-  95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92, 101, 103, 99
+  16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22,
+  22, 24, 49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78,
+  64, 68, 87, 69, 55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113,
+  121, 112, 100, 120, 92, 101, 103, 99
 ];
 const CHROMA_QUANTIZER = [
-  17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99,
-  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99
+  17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99,
+  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+  99, 99, 99, 99, 99, 99, 99
 ];
 
 export const makeQuantizationTables = (quality: number): QuantizationTables => {
@@ -109,9 +109,21 @@ export const makeJpegHeader = (
   ];
   /* Extended sequential JPEG permits 16-bit quantization tables. */
   const frameHeader = segment(tables.precision ? 0xc1 : 0xc0, [
-    8, height >> 8, height & 0xff, width >> 8, width & 0xff, 3,
-    1, type === 0 || type === 64 ? 0x21 : 0x22, 0,
-    2, 0x11, 1, 3, 0x11, 1
+    8,
+    height >> 8,
+    height & 0xff,
+    width >> 8,
+    width & 0xff,
+    3,
+    1,
+    type === 0 || type === 64 ? 0x21 : 0x22,
+    0,
+    2,
+    0x11,
+    1,
+    3,
+    0x11,
+    1
   ]);
   const parts = [
     Uint8Array.of(0xff, 0xd8),
@@ -123,7 +135,9 @@ export const makeJpegHeader = (
     ...HUFFMAN_HEADERS,
     SCAN_HEADER
   ];
-  const result = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+  const result = new Uint8Array(
+    parts.reduce((size, part) => size + part.length, 0)
+  );
   let offset = 0;
   for (const part of parts) {
     result.set(part, offset);

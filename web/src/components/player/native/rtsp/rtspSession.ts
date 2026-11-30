@@ -212,8 +212,10 @@ export const startRtspSession = (
     const timeout = sessionId
       ? Math.min(COMMAND_TIMEOUT, sessionTimeout * 1000)
       : COMMAND_TIMEOUT;
-    const remaining = retryDeadline === undefined
-      ? timeout : Math.min(timeout, retryDeadline - now);
+    const remaining =
+      retryDeadline === undefined
+        ? timeout
+        : Math.min(timeout, retryDeadline - now);
     if (remaining <= 0) {
       throw new RtspResponseError(method, 503);
     }
@@ -227,7 +229,11 @@ export const startRtspSession = (
     }
     const request = serializeRtspRequest(method, uri, requestHeaders);
     pending = {
-      sequence: cseq, method, uri, headers, complete,
+      sequence: cseq,
+      method,
+      uri,
+      headers,
+      complete,
       retryDeadline: retryDeadline ?? now + RETRY_WINDOW
     };
     /* A retry must also fit the remaining session and retry deadline. */
@@ -321,9 +327,15 @@ export const startRtspSession = (
    * the delay by 100 ms on each failure. Do not retry an unacknowledged
    * command: its result is unknown. A completed 503 gets a new CSeq.
    */
-  const retryUnavailable = (command: PendingCommand, response: RtspResponse): boolean => {
-    if (!options?.retryUnavailable || response.status !== 503 ||
-        retries >= MAX_UNAVAILABLE_RETRIES) {
+  const retryUnavailable = (
+    command: PendingCommand,
+    response: RtspResponse
+  ): boolean => {
+    if (
+      !options?.retryUnavailable ||
+      response.status !== 503 ||
+      retries >= MAX_UNAVAILABLE_RETRIES
+    ) {
       return false;
     }
     let delay = (retries + 1) * 100;
@@ -337,8 +349,10 @@ export const startRtspSession = (
       }
       delay = Math.max(delay, Number(retryAfter) * 1000);
     }
-    const deadline = Math.min(command.retryDeadline, sessionId
-      ? lastSuccessfulCommandSentAt + sessionTimeout * 1000 : Infinity);
+    const deadline = Math.min(
+      command.retryDeadline,
+      sessionId ? lastSuccessfulCommandSentAt + sessionTimeout * 1000 : Infinity
+    );
     if (!Number.isFinite(delay) || performance.now() + delay >= deadline) {
       return false;
     }
@@ -346,7 +360,13 @@ export const startRtspSession = (
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       try {
-        send(command.method, command.uri, command.headers, command.complete, deadline);
+        send(
+          command.method,
+          command.uri,
+          command.headers,
+          command.complete,
+          deadline
+        );
       } catch (error) {
         fail(error);
       }
@@ -386,7 +406,7 @@ export const startRtspSession = (
       sessionId = id;
       /* A zero timeout is not a documented promise of unlimited session life. */
       sessionTimeout =
-        timeout === 0 ? DEFAULT_SESSION_TIMEOUT : timeout ?? sessionTimeout;
+        timeout === 0 ? DEFAULT_SESSION_TIMEOUT : (timeout ?? sessionTimeout);
     }
     if (command.method === 'SETUP' && !sessionId) {
       throw new Error('Missing RTSP session identifier');
@@ -413,7 +433,9 @@ export const startRtspSession = (
           throw new Error('Invalid RTSP server request sequence');
         }
         connection?.send(
-          encoder.encode(`RTSP/1.0 501 Not Implemented\r\nCSeq: ${cseq}\r\n\r\n`)
+          encoder.encode(
+            `RTSP/1.0 501 Not Implemented\r\nCSeq: ${cseq}\r\n\r\n`
+          )
         );
       }
     } catch (error) {

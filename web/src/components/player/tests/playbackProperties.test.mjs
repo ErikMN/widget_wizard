@@ -259,14 +259,20 @@ test('preserves the selected volume across playback reports and format changes',
 test('restores the selected volume including mute when the player remounts', () => {
   for (const selected of [0.35, 0]) {
     const initialRequest = {};
-    const first = testing.renderHook(() => usePlaybackProperties(initialRequest));
-    testing.act(() => first.result.current.onPlaying({ width: 640, height: 480, volume: 0 }));
+    const first = testing.renderHook(() =>
+      usePlaybackProperties(initialRequest)
+    );
+    testing.act(() =>
+      first.result.current.onPlaying({ width: 640, height: 480, volume: 0 })
+    );
     testing.act(() => first.result.current.setVolume(selected));
     first.unmount();
     const request = {};
     const next = testing.renderHook(() => usePlaybackProperties(request));
     assert.equal(next.result.current.volume, undefined);
-    testing.act(() => next.result.current.onPlaying({ width: 640, height: 480, volume: 0.75 }));
+    testing.act(() =>
+      next.result.current.onPlaying({ width: 640, height: 480, volume: 0.75 })
+    );
     assert.equal(next.result.current.volume, selected);
     next.unmount();
   }
@@ -276,8 +282,12 @@ test('ignores invalid stored or supplied volume values', () => {
   for (const invalid of [-1, 2, '0.5', null, {}]) {
     localStorage.setItem('streamVolume', JSON.stringify(invalid));
     const request = {};
-    const { result, unmount } = testing.renderHook(() => usePlaybackProperties(request));
-    testing.act(() => result.current.onPlaying({ width: 640, height: 480, volume: 0 }));
+    const { result, unmount } = testing.renderHook(() =>
+      usePlaybackProperties(request)
+    );
+    testing.act(() =>
+      result.current.onPlaying({ width: 640, height: 480, volume: 0 })
+    );
     assert.equal(result.current.volume, 1);
     testing.act(() => result.current.setVolume(0.5));
     for (const value of [-1, 2, NaN, Infinity]) {
@@ -300,7 +310,9 @@ const audioVideo = (allowAudio = true) => ({
     this.attempts.push({ volume: this.volume, muted: this.muted });
     if (!this.muted && !this.allowAudio) {
       this.paused = true;
-      return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      return Promise.reject(
+        new DOMException('Autoplay blocked', 'NotAllowedError')
+      );
     }
     this.paused = false;
     return Promise.resolve();
@@ -311,7 +323,9 @@ test('restores full volume when audible autoplay is permitted', async () => {
   const video = audioVideo();
   const saved = [];
   const saveVolume = (value) => saved.push(value);
-  const { result } = testing.renderHook(() => usePlaybackVolume(video, 1, saveVolume));
+  const { result } = testing.renderHook(() =>
+    usePlaybackVolume(video, 1, saveVolume)
+  );
   await testing.act(async () => {});
   assert.equal(result.current.volume, 1);
   assert.equal(result.current.audioBlocked, false);
@@ -375,7 +389,10 @@ test('applies slider changes synchronously and does not repeat them in an effect
 test('ignores a rejected playback attempt after the element is replaced', async () => {
   const first = audioVideo();
   let reject;
-  first.play = () => new Promise((resolve, rejectPlay) => { reject = rejectPlay; });
+  first.play = () =>
+    new Promise((resolve, rejectPlay) => {
+      reject = rejectPlay;
+    });
   const second = audioVideo();
   const { result, rerender } = testing.renderHook(
     (video) => usePlaybackVolume(video, 1, () => {}),
@@ -410,7 +427,10 @@ test('ignores autoplay refusal from an obsolete slider value', async () => {
   const video = audioVideo();
   let reject;
   const originalPlay = video.play;
-  video.play = () => new Promise((resolve, rejectPlay) => { reject = rejectPlay; });
+  video.play = () =>
+    new Promise((resolve, rejectPlay) => {
+      reject = rejectPlay;
+    });
   const { result } = testing.renderHook(() => {
     const [preferredVolume, saveVolume] = React.useState(1);
     return usePlaybackVolume(video, preferredVolume, saveVolume);
@@ -428,7 +448,10 @@ test('ignores autoplay refusal from an obsolete slider value', async () => {
 test('ignores an autoplay refusal after stopping playback', async () => {
   const video = audioVideo();
   let reject;
-  video.play = () => new Promise((resolve, rejectPlay) => { reject = rejectPlay; });
+  video.play = () =>
+    new Promise((resolve, rejectPlay) => {
+      reject = rejectPlay;
+    });
   const { result, rerender } = testing.renderHook(
     (element) => usePlaybackVolume(element, element ? 1 : undefined, () => {}),
     { initialProps: video }
@@ -448,13 +471,20 @@ test('restores the saved slider value after reload even when audible autoplay is
     const mounted = testing.renderHook(() => {
       const properties = usePlaybackProperties(request);
       const playback = usePlaybackVolume(
-        properties.videoProperties?.el, properties.volume, properties.setVolume
+        properties.videoProperties?.el,
+        properties.volume,
+        properties.setVolume
       );
       return { ...playback, onPlaying: properties.onPlaying };
     });
-    testing.act(() => mounted.result.current.onPlaying({
-      el: video, width: 640, height: 480, volume: 0
-    }));
+    testing.act(() =>
+      mounted.result.current.onPlaying({
+        el: video,
+        width: 640,
+        height: 480,
+        volume: 0
+      })
+    );
     return mounted;
   };
 
@@ -520,7 +550,9 @@ test('mute toggles preserve volume and the choice across stream replacements and
   await testing.act(async () => result.current.toggleMute());
   unmount();
   const reloaded = audioVideo();
-  const next = testing.renderHook(() => usePlaybackVolume(reloaded, 0.45, saveVolume));
+  const next = testing.renderHook(() =>
+    usePlaybackVolume(reloaded, 0.45, saveVolume)
+  );
   await testing.act(async () => {});
   assert.equal(next.result.current.muted, true);
   assert.deepEqual(reloaded.attempts, [{ volume: 0.45, muted: true }]);
@@ -602,7 +634,8 @@ test('cancels pending retries on stop, replacement or unmount', (t) => {
   let retried = 0;
   const onRetry = () => retried++;
   const { result, rerender, unmount } = testing.renderHook(
-    (enabled) => usePlaybackRetry(enabled, onRetry), { initialProps: true }
+    (enabled) => usePlaybackRetry(enabled, onRetry),
+    { initialProps: true }
   );
   result.current.schedule();
   result.current.cancel();

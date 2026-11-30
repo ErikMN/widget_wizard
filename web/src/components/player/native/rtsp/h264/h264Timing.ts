@@ -24,7 +24,11 @@ export const createH264PresentationClock = () => {
 
   return (unit: Pick<H264AccessUnit, 'ssrc' | 'timestamp'>): number => {
     const { ssrc, timestamp } = unit;
-    if (!Number.isInteger(timestamp) || timestamp < 0 || timestamp >= RTP_TIMESTAMP_RANGE) {
+    if (
+      !Number.isInteger(timestamp) ||
+      timestamp < 0 ||
+      timestamp >= RTP_TIMESTAMP_RANGE
+    ) {
       throw new Error('Invalid H.264 RTP timestamp');
     }
     if (ssrc !== source) {

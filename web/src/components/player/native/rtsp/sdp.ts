@@ -121,8 +121,9 @@ const parseTrack = (
 
   for (const line of lines.slice(1)) {
     if (line.startsWith('a=rtpmap:')) {
-      const match =
-        /^a=rtpmap:(\d+)\s+([^/\s]+)\/(\d+)(?:\/(\d+))?$/.exec(line);
+      const match = /^a=rtpmap:(\d+)\s+([^/\s]+)\/(\d+)(?:\/(\d+))?$/.exec(
+        line
+      );
       if (!match) {
         throw new Error('Invalid SDP rtpmap attribute');
       }
@@ -183,7 +184,9 @@ const parseTrack = (
 
   const control = readControl(lines);
   const controlUri =
-    control === undefined ? fallbackControlUri : resolveControlUri(control, base);
+    control === undefined
+      ? fallbackControlUri
+      : resolveControlUri(control, base);
   if (controlUri === undefined) {
     throw new Error('Missing SDP media control attribute');
   }
@@ -238,7 +241,7 @@ export const parseSdpDescription = (
     control === undefined ? undefined : resolveControlUri(control, base);
   /* Only a single-stream presentation may omit its media control attribute. */
   const fallbackControlUri =
-    media.length === 1 ? aggregateControlUri ?? base : undefined;
+    media.length === 1 ? (aggregateControlUri ?? base) : undefined;
   const tracks: SdpTrack[] = [];
   const controlUris = new Set<string>();
   for (const section of media) {

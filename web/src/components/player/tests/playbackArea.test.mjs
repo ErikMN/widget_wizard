@@ -245,7 +245,9 @@ function mount(format, parameters = { camera: '2' }) {
     view,
     reports,
     rerender(changes) {
-      view.rerender(React.createElement(PlaybackArea, { ...props, ...changes }));
+      view.rerender(
+        React.createElement(PlaybackArea, { ...props, ...changes })
+      );
     }
   };
 }
@@ -302,7 +304,10 @@ test('forwards RTSP H.264 playback options to the native stream', () => {
   assert.equal(stream.video, current.ref.current);
   assert.equal(stream.video.tagName, 'VIDEO');
   assert.equal(stream.urls.websocketUrl, 'ws://camera/rtsp-over-websocket');
-  assert.equal(stream.urls.tokenUrl, 'http://camera/axis-cgi/rtspwssession.cgi');
+  assert.equal(
+    stream.urls.tokenUrl,
+    'http://camera/axis-cgi/rtspwssession.cgi'
+  );
   assert.equal(new URL(stream.urls.url).searchParams.get('camera'), '2');
   assert.equal(stream.offset, 5);
   assert.equal(stream.options.autoRetry, true);
@@ -310,7 +315,10 @@ test('forwards RTSP H.264 playback options to the native stream', () => {
   current.rerender({ request: { ...request, refresh: 1 } });
   assert.equal(stream.stopped, true);
   assert.notEqual(current.ref.current, stream.video);
-  assert.equal(new URL(globalThis.__h264Playback.urls.url).searchParams.get('timestamp'), '1');
+  assert.equal(
+    new URL(globalThis.__h264Playback.urls.url).searchParams.get('timestamp'),
+    '1'
+  );
 });
 
 test('selects native RTP JPEG and owns one session per playback request', () => {
@@ -320,7 +328,10 @@ test('selects native RTP JPEG and owns one session per playback request', () => 
   assert.equal(first.canvas.tagName, 'CANVAS');
   assert.equal(first.offset, 5);
   assert.equal(first.urls.websocketUrl, 'wss://camera/rtsp-over-websocket');
-  assert.equal(first.urls.tokenUrl, 'https://camera/axis-cgi/rtspwssession.cgi');
+  assert.equal(
+    first.urls.tokenUrl,
+    'https://camera/axis-cgi/rtspwssession.cgi'
+  );
   const url = new URL(first.urls.url);
   assert.equal(url.pathname, '/axis-media/media.amp');
   assert.equal(url.searchParams.get('videocodec'), 'jpeg');
@@ -330,9 +341,16 @@ test('selects native RTP JPEG and owns one session per playback request', () => 
   assert.equal(globalThis.__jpegPlayback, first);
   assert.equal(first.stopped, false);
   first.onPlaying({ el: first.canvas, width: 640, height: 480 });
-  assert.deepEqual(current.reports, [{ el: first.canvas, width: 640, height: 480 }]);
+  assert.deepEqual(current.reports, [
+    { el: first.canvas, width: 640, height: 480 }
+  ]);
 
-  const request = { ...current.props.request, refresh: 1, offset: 10, secure: false };
+  const request = {
+    ...current.props.request,
+    refresh: 1,
+    offset: 10,
+    secure: false
+  };
   current.rerender({ request });
   const next = globalThis.__jpegPlayback;
   assert.equal(first.stopped, true);
@@ -503,8 +521,15 @@ test('supports explicit video-only playback and cleans up replaced requests', ()
     videoHeight: { value: 720 }
   });
   testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: first.video, width: 1280, height: 720, readMetrics: current.reports[0].readMetrics,
-    timeline: current.reports[0].timeline }]);
+  assert.deepEqual(current.reports, [
+    {
+      el: first.video,
+      width: 1280,
+      height: 720,
+      readMetrics: current.reports[0].readMetrics,
+      timeline: current.reports[0].timeline
+    }
+  ]);
 
   current.rerender({ request: { ...current.props.request } });
   assert.equal(globalThis.__h264Playback, first);
@@ -535,16 +560,29 @@ test('requests optional AAC by default and reports the muted initial volume', ()
     videoHeight: { value: 720, configurable: true }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: stream.video, width: 1280, height: 720, volume: 0, readMetrics: current.reports[0].readMetrics,
-    timeline: current.reports[0].timeline }]);
+  assert.deepEqual(current.reports, [
+    {
+      el: stream.video,
+      width: 1280,
+      height: 720,
+      volume: 0,
+      readMetrics: current.reports[0].readMetrics,
+      timeline: current.reports[0].timeline
+    }
+  ]);
 
   stream.video.muted = false;
   stream.video.volume = 0.35;
   Object.defineProperty(stream.video, 'videoWidth', { value: 1920 });
   testing.act(() => stream.video.dispatchEvent(new window.Event('resize')));
-  assert.deepEqual(current.reports.at(-1),
-    { el: stream.video, width: 1920, height: 720, volume: 0.35, readMetrics: current.reports[0].readMetrics,
-      timeline: current.reports[0].timeline });
+  assert.deepEqual(current.reports.at(-1), {
+    el: stream.video,
+    width: 1920,
+    height: 720,
+    volume: 0.35,
+    readMetrics: current.reports[0].readMetrics,
+    timeline: current.reports[0].timeline
+  });
   assert.equal(globalThis.__h264Playback, stream);
 
   current.rerender({ request: { ...current.props.request, refresh: 1 } });
@@ -558,25 +596,39 @@ test('requests optional AAC by default and reports the muted initial volume', ()
 test('honors explicit audio parameters on native H.264 requests', () => {
   const current = mount('RTP_H264');
   const first = globalThis.__h264Playback;
-  current.rerender({ request: {
-    ...current.props.request, parameters: { camera: '2', audio: '0' }
-  } });
+  current.rerender({
+    request: {
+      ...current.props.request,
+      parameters: { camera: '2', audio: '0' }
+    }
+  });
   const silent = globalThis.__h264Playback;
   assert.equal(first.stopped, true);
   assert.equal(silent.options.audio, false);
   assert.equal(new URL(silent.urls.url).searchParams.get('audio'), '0');
   Object.defineProperties(silent.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: silent.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics,
-    timeline: current.reports[0].timeline }]);
+  assert.deepEqual(current.reports, [
+    {
+      el: silent.video,
+      width: 640,
+      height: 480,
+      readMetrics: current.reports[0].readMetrics,
+      timeline: current.reports[0].timeline
+    }
+  ]);
   current.view.unmount();
 
   const explicit = mount('RTP_H264', { camera: '2', audio: '0' });
-  explicit.rerender({ request: {
-    ...explicit.props.request, parameters: { camera: '2', audio: '1' }
-  } });
+  explicit.rerender({
+    request: {
+      ...explicit.props.request,
+      parameters: { camera: '2', audio: '1' }
+    }
+  });
   const enabled = globalThis.__h264Playback;
   assert.equal(enabled.options.audio, true);
   assert.equal(new URL(enabled.urls.url).searchParams.get('audio'), '1');
@@ -584,9 +636,17 @@ test('honors explicit audio parameters on native H.264 requests', () => {
 
 test('does not apply H.264 audio defaults to other playback formats', () => {
   const current = mount('MP4_H264');
-  assert.equal(new URL(globalThis.__mp4Playback.src).searchParams.has('audio'), false);
-  current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
-  assert.equal(new URL(globalThis.__jpegPlayback.urls.url).searchParams.has('audio'), false);
+  assert.equal(
+    new URL(globalThis.__mp4Playback.src).searchParams.has('audio'),
+    false
+  );
+  current.rerender({
+    request: { ...current.props.request, format: 'RTP_JPEG' }
+  });
+  assert.equal(
+    new URL(globalThis.__jpegPlayback.urls.url).searchParams.has('audio'),
+    false
+  );
 });
 
 test('does not report playback or volume after native H.264 termination', () => {
@@ -617,11 +677,15 @@ test('ignores late native H.264 callbacks after replacing a request', () => {
   const onEnded = (retry) => endings.push(retry);
   current.rerender({ onEnded });
   const first = globalThis.__h264Playback;
-  current.rerender({ onEnded, request: { ...current.props.request, refresh: 1 } });
+  current.rerender({
+    onEnded,
+    request: { ...current.props.request, refresh: 1 }
+  });
   const next = globalThis.__h264Playback;
   assert.equal(first.stopped, true);
   Object.defineProperties(first.video, {
-    videoWidth: { value: 1280 }, videoHeight: { value: 720 }
+    videoWidth: { value: 1280 },
+    videoHeight: { value: 720 }
   });
   testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
   testing.act(() => first.onEnded(false));
@@ -636,13 +700,23 @@ test('ignores late native H.264 callbacks after replacing a request', () => {
 test('reports mapped recording positions and replaces the clock on seek', () => {
   const current = mount('RTP_H264', { camera: '2', audio: '0' });
   assert.equal(globalThis.__h264Playback.options.onRecordingClock, undefined);
-  const request = { ...current.props.request, parameters: { recordingid: 'recording', audio: '0' } };
+  const request = {
+    ...current.props.request,
+    parameters: { recordingid: 'recording', audio: '0' }
+  };
   current.rerender({ request });
   const first = globalThis.__h264Playback;
-  assert.equal(new URL(first.urls.url).searchParams.get('recordingid'), 'recording');
-  first.options.onRecordingClock({ range: { start: 8, end: 20 }, mediaOrigin: 7.75 });
+  assert.equal(
+    new URL(first.urls.url).searchParams.get('recordingid'),
+    'recording'
+  );
+  first.options.onRecordingClock({
+    range: { start: 8, end: 20 },
+    mediaOrigin: 7.75
+  });
   Object.defineProperties(first.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 },
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 },
     buffered: { value: { length: 1, end: () => 2 } }
   });
   first.video.currentTime = 0.5;
@@ -660,9 +734,13 @@ test('reports mapped recording positions and replaces the clock on seek', () => 
   assert.equal(first.stopped, true);
   assert.equal(next.offset, 12);
   first.options.onRecordingClock({ range: { start: 99 }, mediaOrigin: 99 });
-  next.options.onRecordingClock({ range: { start: 12, end: 20 }, mediaOrigin: 12.5 });
+  next.options.onRecordingClock({
+    range: { start: 12, end: 20 },
+    mediaOrigin: 12.5
+  });
   Object.defineProperties(next.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
   const replacement = current.reports.at(-1).timeline;
@@ -673,37 +751,58 @@ test('reports mapped recording positions and replaces the clock on seek', () => 
 
 test('does not report a guessed recording timeline without clock metadata', () => {
   const current = mount('RTP_H264', { camera: '2', audio: '0' });
-  current.rerender({ request: {
-    ...current.props.request, parameters: { recordingid: 'recording', audio: '0' }
-  } });
+  current.rerender({
+    request: {
+      ...current.props.request,
+      parameters: { recordingid: 'recording', audio: '0' }
+    }
+  });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
-  assert.deepEqual(current.reports, [{ el: stream.video, width: 640, height: 480, readMetrics: current.reports[0].readMetrics }]);
+  assert.deepEqual(current.reports, [
+    {
+      el: stream.video,
+      width: 640,
+      height: 480,
+      readMetrics: current.reports[0].readMetrics
+    }
+  ]);
 });
 
 test('publishes recording metadata once even if playback was already reported', () => {
   const current = mount('RTP_H264', { camera: '2', audio: '0' });
-  current.rerender({ request: {
-    ...current.props.request, parameters: { recordingid: 'recording', audio: '0' }
-  } });
+  current.rerender({
+    request: {
+      ...current.props.request,
+      parameters: { recordingid: 'recording', audio: '0' }
+    }
+  });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
   assert.equal(current.reports.length, 1);
   assert.equal(current.reports[0].timeline, undefined);
-  testing.act(() => stream.options.onRecordingClock({
-    range: { start: 8, end: 20 }, mediaOrigin: 7.75
-  }));
+  testing.act(() =>
+    stream.options.onRecordingClock({
+      range: { start: 8, end: 20 },
+      mediaOrigin: 7.75
+    })
+  );
   assert.equal(current.reports.length, 2);
   assert.equal(current.reports[1].timeline.start, 8);
-  testing.act(() => stream.options.onRecordingClock({
-    range: { start: 12 }, mediaOrigin: 12
-  }));
+  testing.act(() =>
+    stream.options.onRecordingClock({
+      range: { start: 12 },
+      mediaOrigin: 12
+    })
+  );
   assert.equal(current.reports.length, 2);
 });
 
@@ -711,13 +810,22 @@ test('reads native video metrics without publishing new playback properties', ()
   const current = mount('RTP_H264', { camera: '2', audio: '0' });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
   const read = current.reports[0].readMetrics;
   assert.deepEqual(read(), {});
-  stream.options.onMetrics({ encoding: 'H.264 (avc1.42c00a)', frameRate: 25, bitrate: 64000 });
-  assert.deepEqual(read(), { encoding: 'H.264 (avc1.42c00a)', frameRate: 25, bitrate: 64000 });
+  stream.options.onMetrics({
+    encoding: 'H.264 (avc1.42c00a)',
+    frameRate: 25,
+    bitrate: 64000
+  });
+  assert.deepEqual(read(), {
+    encoding: 'H.264 (avc1.42c00a)',
+    frameRate: 25,
+    bitrate: 64000
+  });
   assert.equal(current.reports.length, 1);
   current.rerender({ request: { ...current.props.request, refresh: 1 } });
   assert.equal(stream.stopped, true);
@@ -732,7 +840,9 @@ test('forwards opt-in command retries to both native RTSP formats', () => {
   assert.equal(globalThis.__h264Playback.options.autoRetry, false);
   current.rerender({ autoRetry: true });
   assert.equal(globalThis.__h264Playback.options.autoRetry, true);
-  current.rerender({ request: { ...current.props.request, format: 'RTP_JPEG' } });
+  current.rerender({
+    request: { ...current.props.request, format: 'RTP_JPEG' }
+  });
   assert.equal(globalThis.__jpegPlayback.autoRetry, true);
 });
 
@@ -763,7 +873,8 @@ test('reports an open-ended live timeline for native H.264 with and without audi
     const next = globalThis.__h264Playback;
     assert.equal(stream.stopped, true);
     Object.defineProperties(next.video, {
-      videoWidth: { value: 640 }, videoHeight: { value: 480 }
+      videoWidth: { value: 640 },
+      videoHeight: { value: 480 }
     });
     testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
     const replacement = current.reports.at(-1).timeline;
@@ -793,7 +904,8 @@ test('retains the HTTP MP4 clock on resize and replaces it on refresh', () => {
     const next = globalThis.__mp4Playback;
     assert.equal(first.stopped, true);
     Object.defineProperties(next.video, {
-      videoWidth: { value: 640 }, videoHeight: { value: 480 }
+      videoWidth: { value: 640 },
+      videoHeight: { value: 480 }
     });
     testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
     const replacement = current.reports.at(-1).timeline;
@@ -809,7 +921,8 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
     const { video } = globalThis.__mp4Playback;
     let bufferedEnd = 4;
     Object.defineProperties(video, {
-      videoWidth: { value: 640 }, videoHeight: { value: 480 },
+      videoWidth: { value: 640 },
+      videoHeight: { value: 480 },
       buffered: { value: { length: 1, end: () => bufferedEnd } }
     });
     video.currentTime = 2;
@@ -817,12 +930,17 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
 
     const seeks = [];
     const props = {
-      format, videoProperties: current.reports[0], src: 'stream',
-      duration: 20, parameters: {}, availableFormats: [format],
+      format,
+      videoProperties: current.reports[0],
+      src: 'stream',
+      duration: 20,
+      parameters: {},
+      availableFormats: [format],
       onSeek: (offset) => seeks.push(offset)
     };
     const view = testing.render(React.createElement(PlayerControls, props));
-    const layers = () => Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
+    const layers = () =>
+      Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
     const fractions = () => layers().map((layer) => layer.style.transform);
     assert.deepEqual(fractions(), ['scaleX(0.5)', 'scaleX(1)']);
     assert.match(view.container.textContent, /LIVE/);
@@ -837,17 +955,33 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
     const bar = layers()[0].parentElement.parentElement;
     bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
     testing.fireEvent.click(bar, { clientX: 50 });
-    testing.fireEvent(bar, new window.MouseEvent('pointerover', { bubbles: true }));
-    testing.fireEvent(bar, new window.MouseEvent('pointermove', { clientX: 50, bubbles: true }));
+    testing.fireEvent(
+      bar,
+      new window.MouseEvent('pointerover', { bubbles: true })
+    );
+    testing.fireEvent(
+      bar,
+      new window.MouseEvent('pointermove', { clientX: 50, bubbles: true })
+    );
     assert.deepEqual(seeks, []);
     assert.equal(bar.textContent, '');
 
-    view.rerender(React.createElement(PlayerControls, { ...props, videoProperties: undefined }));
+    view.rerender(
+      React.createElement(PlayerControls, {
+        ...props,
+        videoProperties: undefined
+      })
+    );
     assert.deepEqual(fractions(), ['scaleX(0)', 'scaleX(0)']);
     for (const imageFormat of ['JPEG', 'MJPEG', 'RTP_JPEG']) {
-      view.rerender(React.createElement(PlayerControls, {
-        ...props, format: imageFormat, videoProperties: undefined, duration: undefined
-      }));
+      view.rerender(
+        React.createElement(PlayerControls, {
+          ...props,
+          format: imageFormat,
+          videoProperties: undefined,
+          duration: undefined
+        })
+      );
       assert.deepEqual(layers(), []);
     }
     view.unmount();
@@ -858,29 +992,49 @@ test('shows live buffered progress for both HTTP MP4 formats without seeking', (
 test('retains RTSP recording progress and seeking', () => {
   const video = document.createElement('video');
   const seeks = [];
-  Object.defineProperty(video, 'buffered', { value: { length: 1, end: () => 4 } });
+  Object.defineProperty(video, 'buffered', {
+    value: { length: 1, end: () => 4 }
+  });
   const props = {
-    format: 'RTP_H264', src: 'recording', parameters: {}, availableFormats: ['RTP_H264'],
+    format: 'RTP_H264',
+    src: 'recording',
+    parameters: {},
+    availableFormats: ['RTP_H264'],
     videoProperties: {
-      el: video, width: 640, height: 480,
+      el: video,
+      width: 640,
+      height: 480,
       timeline: { start: 8, end: 20, readCurrentTime: () => 2 }
     },
     onSeek: (offset) => seeks.push(offset)
   };
   const view = testing.render(React.createElement(PlayerControls, props));
-  const layers = Array.from(view.container.querySelectorAll('div[style*="scaleX("]'));
-  assert.deepEqual(layers.map((layer) => layer.style.transform), ['scaleX(0.5)', 'scaleX(0.6)']);
+  const layers = Array.from(
+    view.container.querySelectorAll('div[style*="scaleX("]')
+  );
+  assert.deepEqual(
+    layers.map((layer) => layer.style.transform),
+    ['scaleX(0.5)', 'scaleX(0.6)']
+  );
   const bar = layers[0].parentElement.parentElement;
   bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
   testing.fireEvent.click(bar, { clientX: 50 });
   assert.deepEqual(seeks, [10]);
 
-  view.rerender(React.createElement(PlayerControls, {
-    ...props, duration: 20, videoProperties: {
-      ...props.videoProperties, timeline: { readCurrentTime: () => 2 }
-    }
-  }));
-  assert.deepEqual(layers.map((layer) => layer.style.transform), ['scaleX(0.5)', 'scaleX(1)']);
+  view.rerender(
+    React.createElement(PlayerControls, {
+      ...props,
+      duration: 20,
+      videoProperties: {
+        ...props.videoProperties,
+        timeline: { readCurrentTime: () => 2 }
+      }
+    })
+  );
+  assert.deepEqual(
+    layers.map((layer) => layer.style.transform),
+    ['scaleX(0.5)', 'scaleX(1)']
+  );
   assert.match(view.container.textContent, /LIVE/);
   testing.fireEvent.click(bar, { clientX: 50 });
   assert.deepEqual(seeks, [10]);
@@ -892,7 +1046,8 @@ test('shows volume only when an audio track was selected for the active request'
   const first = globalThis.__h264Playback;
   first.options.onAudioSelected(false);
   Object.defineProperties(first.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => first.video.dispatchEvent(new window.Event('playing')));
   assert.equal(first.options.audio, true);
@@ -905,7 +1060,8 @@ test('shows volume only when an audio track was selected for the active request'
   first.options.onAudioSelected(true);
   next.options.onAudioSelected(true);
   Object.defineProperties(next.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => next.video.dispatchEvent(new window.Event('playing')));
   assert.equal(current.reports.at(-1).volume, 0);
@@ -915,7 +1071,8 @@ test('shows volume only when an audio track was selected for the active request'
   next.options.onAudioSelected(true);
   silent.options.onAudioSelected(false);
   Object.defineProperties(silent.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   testing.act(() => silent.video.dispatchEvent(new window.Event('playing')));
   assert.equal(current.reports.at(-1).volume, undefined);
@@ -924,22 +1081,38 @@ test('shows volume only when an audio track was selected for the active request'
 test('keeps the mute button and slider available in both audio states', () => {
   let toggled = 0;
   const props = {
-    format: 'RTP_H264', src: 'stream', parameters: {}, availableFormats: ['RTP_H264'],
-    volume: 0.45, muted: true, audioBlocked: true, onToggleMute: () => toggled++
+    format: 'RTP_H264',
+    src: 'stream',
+    parameters: {},
+    availableFormats: ['RTP_H264'],
+    volume: 0.45,
+    muted: true,
+    audioBlocked: true,
+    onToggleMute: () => toggled++
   };
   const view = testing.render(React.createElement(PlayerControls, props));
   const button = view.getByRole('button', { name: 'Unmute audio' });
   assert.equal(view.getByRole('slider').value, '0.45');
   testing.fireEvent.click(button);
   assert.equal(toggled, 1);
-  view.rerender(React.createElement(PlayerControls, { ...props, muted: false, audioBlocked: false }));
+  view.rerender(
+    React.createElement(PlayerControls, {
+      ...props,
+      muted: false,
+      audioBlocked: false
+    })
+  );
   assert.equal(view.getByRole('button', { name: 'Mute audio' }), button);
   assert.equal(view.getByRole('slider').value, '0.45');
   testing.fireEvent.click(button);
   assert.equal(toggled, 2);
-  view.rerender(React.createElement(PlayerControls, { ...props, audioBlocked: false }));
+  view.rerender(
+    React.createElement(PlayerControls, { ...props, audioBlocked: false })
+  );
   assert.equal(view.getByRole('button', { name: 'Unmute audio' }), button);
-  view.rerender(React.createElement(PlayerControls, { ...props, volume: undefined }));
+  view.rerender(
+    React.createElement(PlayerControls, { ...props, volume: undefined })
+  );
   assert.equal(view.queryByRole('button', { name: /mute audio/i }), null);
   assert.equal(view.queryByRole('slider'), null);
   view.unmount();
@@ -949,15 +1122,22 @@ test('reports actual mute state and discards audio statistics when a new attempt
   const current = mount('RTP_H264', { camera: '2', audio: '1' });
   const stream = globalThis.__h264Playback;
   Object.defineProperties(stream.video, {
-    videoWidth: { value: 640 }, videoHeight: { value: 480 }
+    videoWidth: { value: 640 },
+    videoHeight: { value: 480 }
   });
   stream.options.onTransportMetrics(() => ({ rtpPackets: 12 }));
   stream.options.onAudioSelected(true);
-  stream.options.onAudioMetrics(() => ({ audioEncoding: 'AAC-LC', audioSampleRate: 48000 }));
+  stream.options.onAudioMetrics(() => ({
+    audioEncoding: 'AAC-LC',
+    audioSampleRate: 48000
+  }));
   testing.act(() => stream.video.dispatchEvent(new window.Event('playing')));
   const read = current.reports[0].readMetrics;
   assert.deepEqual(read(), {
-    rtpPackets: 12, audioEncoding: 'AAC-LC', audioSampleRate: 48000, audioMuted: true
+    rtpPackets: 12,
+    audioEncoding: 'AAC-LC',
+    audioSampleRate: 48000,
+    audioMuted: true
   });
   stream.video.muted = false;
   assert.equal(read().audioMuted, false);
@@ -972,10 +1152,15 @@ test('clears the recording start date when subsequent playback has no date', asy
   const { DateTime, Duration } = await import('luxon');
   const video = document.createElement('video');
   const props = {
-    format: 'RTP_H264', src: 'recording', parameters: {}, availableFormats: ['RTP_H264'],
+    format: 'RTP_H264',
+    src: 'recording',
+    parameters: {},
+    availableFormats: ['RTP_H264'],
     startTime: '2026-01-01T00:00:00Z',
     videoProperties: {
-      el: video, width: 640, height: 480,
+      el: video,
+      width: 640,
+      height: 480,
       timeline: { start: 0, end: 20, readCurrentTime: () => 2 }
     }
   };
@@ -984,15 +1169,25 @@ test('clears the recording start date when subsequent playback has no date', asy
   const bar = layer.parentElement.parentElement;
   bar.getBoundingClientRect = () => ({ left: 0, width: 100 });
   const hover = () => {
-    testing.fireEvent(bar, new window.MouseEvent('pointerover', { bubbles: true }));
-    testing.fireEvent(bar, new window.MouseEvent('pointermove', { clientX: 50, bubbles: true }));
+    testing.fireEvent(
+      bar,
+      new window.MouseEvent('pointerover', { bubbles: true })
+    );
+    testing.fireEvent(
+      bar,
+      new window.MouseEvent('pointermove', { clientX: 50, bubbles: true })
+    );
     return bar.textContent;
   };
   assert.equal(
     hover(),
-    DateTime.fromISO(props.startTime).plus(10000).toLocaleString(DateTime.DATETIME_FULL_WITH_SECONDS)
+    DateTime.fromISO(props.startTime)
+      .plus(10000)
+      .toLocaleString(DateTime.DATETIME_FULL_WITH_SECONDS)
   );
-  view.rerender(React.createElement(PlayerControls, { ...props, startTime: undefined }));
+  view.rerender(
+    React.createElement(PlayerControls, { ...props, startTime: undefined })
+  );
   assert.equal(hover(), Duration.fromMillis(10000).toFormat('h:mm:ss'));
   view.unmount();
 });
@@ -1022,7 +1217,10 @@ test('HTTP MP4 completion and replacement ignore obsolete playback callbacks', (
     assert.equal(current.reports.length, count);
     assert.deepEqual(read(), {});
 
-    current.rerender({ onEnded, request: { ...current.props.request, refresh: 1 } });
+    current.rerender({
+      onEnded,
+      request: { ...current.props.request, refresh: 1 }
+    });
     const next = globalThis.__mp4Playback;
     current.view.unmount();
     testing.act(() => next.onEnded(false));
@@ -1034,16 +1232,18 @@ const mountCustomPlayer = (
   parameters = { camera: '2', resolution: '1920x1080' },
   initialFormat = 'MP4_H264'
 ) =>
-  testing.render(React.createElement(CustomPlayer, {
-    hostname: 'camera',
-    vapixParams: parameters,
-    initialFormat,
-    autoPlay: true
-  }));
+  testing.render(
+    React.createElement(CustomPlayer, {
+      hostname: 'camera',
+      vapixParams: parameters,
+      initialFormat,
+      autoPlay: true
+    })
+  );
 
 const readStoppedSnapshot = (view) =>
-  Array.from(view.container.querySelectorAll('div')).find(
-    (element) => element.style.backgroundImage.includes('/axis-cgi/jpg/image.cgi')
+  Array.from(view.container.querySelectorAll('div')).find((element) =>
+    element.style.backgroundImage.includes('/axis-cgi/jpg/image.cgi')
   );
 
 test('explicit stop displays one faded live snapshot and the centered Play button restarts it', () => {
@@ -1064,7 +1264,9 @@ test('explicit stop displays one faded live snapshot and the centered Play butto
     (element) => element.style.zIndex === '6'
   );
   assert.ok(limiter?.contains(snapshot));
-  const url = new URL(snapshot.style.backgroundImage.slice(4, -1).replace(/^["']|["']$/g, ''));
+  const url = new URL(
+    snapshot.style.backgroundImage.slice(4, -1).replace(/^["']|["']$/g, '')
+  );
   assert.equal(url.origin, 'https://camera');
   assert.equal(url.searchParams.get('camera'), '2');
   assert.equal(url.searchParams.get('resolution'), '1920x1080');
@@ -1084,7 +1286,9 @@ test('explicit stop displays one faded live snapshot and the centered Play butto
 test('stopped playback blocks wheel events from reaching global overlay controls', () => {
   const view = mountCustomPlayer();
   let wheelEvents = 0;
-  const onWheel = () => { wheelEvents++; };
+  const onWheel = () => {
+    wheelEvents++;
+  };
   window.addEventListener('wheel', onWheel);
 
   try {
@@ -1111,7 +1315,9 @@ test('the control bar Play button also restarts stopped playback', () => {
   const stream = globalThis.__mp4Playback;
   testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
   assert.ok(view.getByRole('button', { name: 'Play stream' }));
-  testing.fireEvent.click(view.getByRole('button', { name: 'Play', exact: true }));
+  testing.fireEvent.click(
+    view.getByRole('button', { name: 'Play', exact: true })
+  );
   assert.equal(view.queryByRole('button', { name: 'Play stream' }), null);
   assert.equal(readStoppedSnapshot(view), undefined);
   assert.equal(stream.stopped, true);
@@ -1149,7 +1355,10 @@ test('recording stop and stream failure do not display a live snapshot', () => {
 
 test('automatic suspension does not request a snapshot or restart an explicitly stopped stream', () => {
   let visibility = 'visible';
-  const descriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  const descriptor = Object.getOwnPropertyDescriptor(
+    document,
+    'visibilityState'
+  );
   Object.defineProperty(document, 'visibilityState', {
     configurable: true,
     get: () => visibility

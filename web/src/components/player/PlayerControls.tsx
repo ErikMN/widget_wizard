@@ -240,13 +240,14 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   /* Only a mapped RTSP recording timeline supports seeking. */
   const timeline = videoProperties?.timeline;
   const isRecording = format === 'RTP_H264' && timeline?.start !== undefined;
-  const totalDuration = isHttpMp4 || (timeline && !isRecording)
-    ? Infinity
-    : timeline
-      ? duration ?? timeline.end ?? Infinity
-      : format !== 'JPEG' && (duration === undefined || duration === 0)
-        ? Infinity
-        : duration;
+  const totalDuration =
+    isHttpMp4 || (timeline && !isRecording)
+      ? Infinity
+      : timeline
+        ? (duration ?? timeline.end ?? Infinity)
+        : format !== 'JPEG' && (duration === undefined || duration === 0)
+          ? Infinity
+          : duration;
 
   /**
    * Progress includes the part of the recording before the playback range.
@@ -276,10 +277,15 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         : isHTMLMediaElement(el) && el.buffered.length > 0
           ? el.buffered.end(el.buffered.length - 1)
           : undefined;
-      const buffered = bufferedTime === undefined ? played : start + bufferedTime;
+      const buffered =
+        bufferedTime === undefined ? played : start + bufferedTime;
       const total = __duration === Infinity ? buffered : __duration;
-      if (!Number.isFinite(total) || total <= 0 ||
-          !Number.isFinite(played) || !Number.isFinite(buffered)) {
+      if (
+        !Number.isFinite(total) ||
+        total <= 0 ||
+        !Number.isFinite(played) ||
+        !Number.isFinite(buffered)
+      ) {
         setProgress({ playedFraction: 0, bufferedFraction: 0, counter: '' });
         return;
       }
@@ -314,8 +320,12 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   const seek = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isRecording || totalDuration === undefined ||
-          !Number.isFinite(totalDuration) || totalDuration <= 0) {
+      if (
+        !isRecording ||
+        totalDuration === undefined ||
+        !Number.isFinite(totalDuration) ||
+        totalDuration <= 0
+      ) {
         return;
       }
 
@@ -335,8 +345,14 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
 
   useEffect(() => {
     const el = barRef.current;
-    if (!el || !isRecording || totalDuration === undefined ||
-        !Number.isFinite(totalDuration) || totalDuration <= 0) return;
+    if (
+      !el ||
+      !isRecording ||
+      totalDuration === undefined ||
+      !Number.isFinite(totalDuration) ||
+      totalDuration <= 0
+    )
+      return;
     const startDateTime = startTime ? DateTime.fromISO(startTime) : undefined;
 
     const showTimestamp = (e: PointerEvent) => {
@@ -422,7 +438,10 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 onClick={onScreenshot}
                 disabled={!isPlaying}
                 edge="end"
-                sx={{ marginRight: '0px', color: darkTheme.palette.text.primary }}
+                sx={{
+                  marginRight: '0px',
+                  color: darkTheme.palette.text.primary
+                }}
               >
                 <CameraAltOutlinedIcon sx={controlIconStyle} />
               </CustomStyledIconButton>
@@ -431,7 +450,13 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         )}
         {volume !== undefined && onToggleMute && (
           <Tooltip
-            title={audioBlocked ? 'Unmute audio (autoplay blocked)' : muted ? 'Unmute audio' : 'Mute audio'}
+            title={
+              audioBlocked
+                ? 'Unmute audio (autoplay blocked)'
+                : muted
+                  ? 'Unmute audio'
+                  : 'Mute audio'
+            }
             arrow
             placement="top"
           >
@@ -442,9 +467,11 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
               edge="end"
               sx={{ marginRight: '0px', color: darkTheme.palette.text.primary }}
             >
-              {muted
-                ? <VolumeOffOutlinedIcon sx={controlIconStyle} />
-                : <VolumeUpOutlinedIcon sx={controlIconStyle} />}
+              {muted ? (
+                <VolumeOffOutlinedIcon sx={controlIconStyle} />
+              ) : (
+                <VolumeUpOutlinedIcon sx={controlIconStyle} />
+              )}
             </CustomStyledIconButton>
           </Tooltip>
         )}
@@ -501,8 +528,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                     color: isPlaying || waiting ? 'red' : 'gray',
                     verticalAlign: 'middle',
                     marginRight: 4,
-                    animation:
-                      waiting ? 'blink 0.8s infinite' : 'none'
+                    animation: waiting ? 'blink 0.8s infinite' : 'none'
                   }}
                 />
                 <span
@@ -515,9 +541,11 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                   LIVE
                 </span>
               </>
+            ) : /* Show time counter only for non-live, non-JPEG streams */
+            isPlaying ? (
+              progress.counter
             ) : (
-              /* Show time counter only for non-live, non-JPEG streams */
-              isPlaying ? progress.counter : ''
+              ''
             )}
           </div>
         </div>

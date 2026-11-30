@@ -5,17 +5,36 @@ import { createServer } from 'vite';
 let server;
 let rtcpClockOffset;
 before(async () => {
-  server = await createServer({ configFile: false, server: { middlewareMode: true } });
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true }
+  });
   ({ rtcpClockOffset } = await server.ssrLoadModule(
     '/src/components/player/native/rtsp/rtcpClock.ts'
   ));
 });
 after(async () => server?.close());
 
-const anchor = (ssrc, clockRate, timestamp, rtpTimestamp, ntpSeconds, ntpFraction = 0) => ({
-  ssrc, clockRate, timestamp,
-  report: { type: 'senderReport', ssrc, rtpTimestamp, ntpSeconds, ntpFraction,
-    packetCount: 1, octetCount: 100 }
+const anchor = (
+  ssrc,
+  clockRate,
+  timestamp,
+  rtpTimestamp,
+  ntpSeconds,
+  ntpFraction = 0
+) => ({
+  ssrc,
+  clockRate,
+  timestamp,
+  report: {
+    type: 'senderReport',
+    ssrc,
+    rtpTimestamp,
+    ntpSeconds,
+    ntpFraction,
+    packetCount: 1,
+    octetCount: 100
+  }
 });
 
 test('aligns independent video and audio clocks with different report times', () => {
@@ -52,30 +71,54 @@ test('rounds only the final offset, including negative half ticks', () => {
   const late = anchor(2, 45000, 1, 0, 100);
   assert.equal(rtcpClockOffset(video, early), -1n);
   assert.equal(rtcpClockOffset(video, late), 1n);
-  assert.equal(rtcpClockOffset(video, anchor(2, 45000, 0, 0, 100, 0x00010000)), 0n);
+  assert.equal(
+    rtcpClockOffset(video, anchor(2, 45000, 0, 0, 100, 0x00010000)),
+    0n
+  );
 });
 
 test('rejects unrelated sender reports and unavailable NTP time', () => {
   const video = anchor(1, 90000, 0, 0, 100);
   const audio = anchor(2, 48000, 0, 0, 100);
-  assert.throws(() => rtcpClockOffset(video, { ...audio, ssrc: 3 }), /another source/);
-  assert.throws(() => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 0)), /no NTP timestamp/);
+  assert.throws(
+    () => rtcpClockOffset(video, { ...audio, ssrc: 3 }),
+    /another source/
+  );
+  assert.throws(
+    () => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 0)),
+    /no NTP timestamp/
+  );
 });
 
 test('rejects ambiguous modular differences', () => {
   const video = anchor(1, 90000, 0, 0, 100);
-  assert.throws(() => rtcpClockOffset(video, anchor(2, 48000, 0x80000000, 0, 100)), /Ambiguous RTP/);
-  assert.throws(() => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 0x80000064)), /Ambiguous NTP/);
+  assert.throws(
+    () => rtcpClockOffset(video, anchor(2, 48000, 0x80000000, 0, 100)),
+    /Ambiguous RTP/
+  );
+  assert.throws(
+    () => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 0x80000064)),
+    /Ambiguous NTP/
+  );
 });
 
 test('rejects invalid timestamps and clock rates', () => {
   const video = anchor(1, 90000, 0, 0, 100);
   const audio = anchor(2, 48000, 0, 0, 100);
   for (const timestamp of [-1, 0x100000000, 1.5, NaN]) {
-    assert.throws(() => rtcpClockOffset(video, { ...audio, timestamp }), /clock value/);
+    assert.throws(
+      () => rtcpClockOffset(video, { ...audio, timestamp }),
+      /clock value/
+    );
   }
   for (const clockRate of [0, -1, 1.5, Infinity]) {
-    assert.throws(() => rtcpClockOffset(video, { ...audio, clockRate }), /clock rate/);
+    assert.throws(
+      () => rtcpClockOffset(video, { ...audio, clockRate }),
+      /clock rate/
+    );
   }
-  assert.throws(() => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 100, -1)), /clock value/);
+  assert.throws(
+    () => rtcpClockOffset(video, anchor(2, 48000, 0, 0, 100, -1)),
+    /clock value/
+  );
 });

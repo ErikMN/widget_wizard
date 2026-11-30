@@ -6,8 +6,13 @@ let server;
 let createRtpMetrics;
 
 before(async () => {
-  server = await createServer({ configFile: false, server: { middlewareMode: true } });
-  ({ createRtpMetrics } = await server.ssrLoadModule('/src/components/player/native/rtsp/rtpMetrics.ts'));
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true }
+  });
+  ({ createRtpMetrics } = await server.ssrLoadModule(
+    '/src/components/player/native/rtsp/rtpMetrics.ts'
+  ));
 });
 
 after(async () => {
@@ -16,7 +21,8 @@ after(async () => {
 
 test('counts discontinuities independently by track and handles sequence wrap and source changes', () => {
   const metrics = createRtpMetrics(() => 0);
-  const packet = (track, ssrc, sequenceNumber) => metrics.packet(track, { ssrc, sequenceNumber });
+  const packet = (track, ssrc, sequenceNumber) =>
+    metrics.packet(track, { ssrc, sequenceNumber });
   packet('video', 1, 65535);
   packet('audio', 2, 12);
   packet('video', 1, 0);
@@ -25,6 +31,9 @@ test('counts discontinuities independently by track and handles sequence wrap an
   packet('video', 3, 100);
   metrics.addBytes(200);
   assert.deepEqual(metrics.read(), {
-    receivedBytes: 200, receiveRate: undefined, rtpPackets: 6, sequenceGaps: 2
+    receivedBytes: 200,
+    receiveRate: undefined,
+    rtpPackets: 6,
+    sequenceGaps: 2
   });
 });

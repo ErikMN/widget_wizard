@@ -23,7 +23,8 @@ export const getStreamUrls = (
   const query = (values: VapixParameters) =>
     Object.entries(values)
       .map(
-        ([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`
+        ([key, value]) =>
+          `${encodeURIComponent(key)}=${encodeURIComponent(value)}`
       )
       .join('&');
 

@@ -138,9 +138,12 @@ test('uses the description base for a single track without control attributes', 
 });
 
 test('uses aggregate control for a single track without its own control', () => {
-  const result = describe(['v=0', 'a=control:aggregate', 'm=video 0 RTP/AVP 26'], {
-    'content-base': base
-  });
+  const result = describe(
+    ['v=0', 'a=control:aggregate', 'm=video 0 RTP/AVP 26'],
+    {
+      'content-base': base
+    }
+  );
   assert.equal(result.aggregateControlUri, `${base}aggregate`);
   assert.equal(result.tracks[0].controlUri, `${base}aggregate`);
 });

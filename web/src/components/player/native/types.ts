@@ -11,9 +11,7 @@ export const STREAM_FORMATS = [
 export type StreamFormat = (typeof STREAM_FORMATS)[number];
 
 export type PlayerNativeElement =
-  | HTMLVideoElement
-  | HTMLImageElement
-  | HTMLCanvasElement;
+  HTMLVideoElement | HTMLImageElement | HTMLCanvasElement;
 
 /* Frame rate is measured in frames per second and bitrate in bits per second. */
 export interface StreamMetrics {
@@ -87,19 +85,17 @@ const AV1_TEST_MIME = 'video/mp4; codecs="av01.0.08M.08"';
 
 export const getAvailableStreamFormats = (
   deviceFormats: string | undefined,
-  mediaSource: Pick<typeof MediaSource, 'isTypeSupported'> | undefined =
-    typeof MediaSource === 'undefined' ? undefined : MediaSource
+  mediaSource:
+    | Pick<typeof MediaSource, 'isTypeSupported'>
+    | undefined = typeof MediaSource === 'undefined' ? undefined : MediaSource
 ): StreamFormat[] => {
   const supportsAv1 =
     (deviceFormats ?? '')
       .split(',')
       .map((format) => format.trim().toLowerCase())
-      .includes('av1') &&
-    mediaSource?.isTypeSupported(AV1_TEST_MIME) === true;
+      .includes('av1') && mediaSource?.isTypeSupported(AV1_TEST_MIME) === true;
 
-  return STREAM_FORMATS.filter(
-    (format) => format !== 'MP4_AV1' || supportsAv1
-  );
+  return STREAM_FORMATS.filter((format) => format !== 'MP4_AV1' || supportsAv1);
 };
 
 export const getStreamFormat = (

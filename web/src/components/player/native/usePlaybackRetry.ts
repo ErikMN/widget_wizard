@@ -22,7 +22,11 @@ export const usePlaybackRetry = (enabled: boolean, onRetry: () => void) => {
   }, [cancel]);
 
   const schedule = useCallback(() => {
-    if (!enabled || timer.current !== undefined || retries.current >= MAX_RETRIES) {
+    if (
+      !enabled ||
+      timer.current !== undefined ||
+      retries.current >= MAX_RETRIES
+    ) {
       return;
     }
     retries.current++;

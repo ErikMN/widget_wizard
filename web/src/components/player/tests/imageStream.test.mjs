@@ -51,9 +51,7 @@ test('reports actual image dimensions without audio support', () => {
   image.load(0, 0);
   assert.equal(reports.length, 0);
   image.load(1920, 1080);
-  assert.deepEqual(reports, [
-    { el: image, width: 1920, height: 1080 }
-  ]);
+  assert.deepEqual(reports, [{ el: image, width: 1920, height: 1080 }]);
   stop();
 });
 

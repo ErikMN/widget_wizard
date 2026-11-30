@@ -151,16 +151,20 @@ const StatsData = ({
 
   return (
     <>
-      {[...new Set(stats.map(stat => stat.section))].map(section => (
+      {[...new Set(stats.map((stat) => stat.section))].map((section) => (
         <React.Fragment key={section}>
           <SectionTitle>{section}</SectionTitle>
           <Data>
-            {stats.filter(stat => stat.section === section).map(stat => (
-              <StatItem key={stat.name}>
-                <StatName>{stat.name}</StatName>
-                <StatValue>{stat.unit ? `${stat.value} ${stat.unit}` : stat.value}</StatValue>
-              </StatItem>
-            ))}
+            {stats
+              .filter((stat) => stat.section === section)
+              .map((stat) => (
+                <StatItem key={stat.name}>
+                  <StatName>{stat.name}</StatName>
+                  <StatValue>
+                    {stat.unit ? `${stat.value} ${stat.unit}` : stat.value}
+                  </StatValue>
+                </StatItem>
+              ))}
           </Data>
         </React.Fragment>
       ))}

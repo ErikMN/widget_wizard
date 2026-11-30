@@ -6,7 +6,10 @@ let server;
 let createPlaybackMetrics;
 
 before(async () => {
-  server = await createServer({ configFile: false, server: { middlewareMode: true } });
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true }
+  });
   ({ createPlaybackMetrics } = await server.ssrLoadModule(
     '/src/components/player/native/playbackMetrics.ts'
   ));
@@ -33,8 +36,11 @@ test('samples frame counters and the range containing the playhead', () => {
   let dropped = 2;
   const video = {
     currentTime: 12,
-    buffered: { length: 2, start: i => [0, 10][i], end: i => [5, 14][i] },
-    getVideoPlaybackQuality: () => ({ totalVideoFrames: total, droppedVideoFrames: dropped })
+    buffered: { length: 2, start: (i) => [0, 10][i], end: (i) => [5, 14][i] },
+    getVideoPlaybackQuality: () => ({
+      totalVideoFrames: total,
+      droppedVideoFrames: dropped
+    })
   };
   const metrics = createPlaybackMetrics(() => time);
   metrics.markPlaying(video);
@@ -60,8 +66,12 @@ test('does not invent a playback rate when quality counters reset or are invalid
   let total = 100;
   let dropped = 10;
   const video = {
-    currentTime: 0, buffered: { length: 0 },
-    getVideoPlaybackQuality: () => ({ totalVideoFrames: total, droppedVideoFrames: dropped })
+    currentTime: 0,
+    buffered: { length: 0 },
+    getVideoPlaybackQuality: () => ({
+      totalVideoFrames: total,
+      droppedVideoFrames: dropped
+    })
   };
   const metrics = createPlaybackMetrics(() => time);
   metrics.markPlaying(video);
@@ -82,5 +92,9 @@ test('does not invent a playback rate when quality counters reset or are invalid
 test('reports buffering and timing without optional browser quality counters', () => {
   const metrics = createPlaybackMetrics(() => 0);
   metrics.markPlaying({ currentTime: 0, buffered: { length: 0 } });
-  assert.deepEqual(metrics.read(), { startupTime: 0, uptime: 0, bufferAhead: 0 });
+  assert.deepEqual(metrics.read(), {
+    startupTime: 0,
+    uptime: 0,
+    bufferAhead: 0
+  });
 });

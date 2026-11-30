@@ -19,11 +19,23 @@ import { createRtpMetrics } from '../rtpMetrics';
 import type { StreamMetrics } from '../../types';
 import { parseRtcpPackets } from '../rtcp';
 import { startRtspSession } from '../rtspSession';
-import { readRecordingAnchor, recordingMediaOrigin, type RecordingAnchor, type RecordingClock } from '../recordingClock';
+import {
+  readRecordingAnchor,
+  recordingMediaOrigin,
+  type RecordingAnchor,
+  type RecordingClock
+} from '../recordingClock';
 import type { SdpDescription, SdpPayload, SdpTrack } from '../sdp';
-import { createH264AccessUnitAssembler, type H264AccessUnit } from './h264AccessUnit';
+import {
+  createH264AccessUnitAssembler,
+  type H264AccessUnit
+} from './h264AccessUnit';
 import { parseH264Format, type H264Format } from './h264Format';
-import { createH264TrackTimeline, H264TimingError, type H264TrackSample } from './h264TrackTiming';
+import {
+  createH264TrackTimeline,
+  H264TimingError,
+  type H264TrackSample
+} from './h264TrackTiming';
 import { H264_CLOCK_RATE } from './h264Timing';
 import { createH264Metrics, type H264Metrics } from './h264Metrics';
 
@@ -41,7 +53,11 @@ interface H264StreamOptions {
 
 const startH264Attempt = (
   video: HTMLVideoElement,
-  urls: { readonly url: string; readonly websocketUrl: string; readonly tokenUrl: string },
+  urls: {
+    readonly url: string;
+    readonly websocketUrl: string;
+    readonly tokenUrl: string;
+  },
   offset: number,
   onEnded: (retry: boolean) => void,
   options?: H264StreamOptions,
@@ -106,7 +122,13 @@ const startH264Attempt = (
   };
 
   const recoverAudioStartup = (): boolean => {
-    if (!stopped && onAudioStartupFailed && sync && hasVideoSample && !emittedMedia) {
+    if (
+      !stopped &&
+      onAudioStartupFailed &&
+      sync &&
+      hasVideoSample &&
+      !emittedMedia
+    ) {
       console.warn('AAC synchronization did not start; retrying without audio');
       stop();
       onAudioStartupFailed();
@@ -121,7 +143,11 @@ const startH264Attempt = (
         return;
       }
       console.error('RTP H.264 playback failed:', error);
-      end(!options?.recording && options?.autoRetry === true && error instanceof StreamInterruptedError);
+      end(
+        !options?.recording &&
+          options?.autoRetry === true &&
+          error instanceof StreamInterruptedError
+      );
     }
   };
 
@@ -151,12 +177,16 @@ const startH264Attempt = (
      * or sender report, after the first video sample was retained.
      */
     if (recordingAnchor && firstPictureTimestamp !== undefined) {
-      const first = segments.find((segment) =>
-        !segment.initialization && segment.track !== 'audio');
+      const first = segments.find(
+        (segment) => !segment.initialization && segment.track !== 'audio'
+      );
       if (first?.randomAccessTime !== undefined) {
         const range = recordingAnchor.range;
         const mediaOrigin = recordingMediaOrigin(
-          recordingAnchor, firstPictureTimestamp, first.randomAccessTime, H264_CLOCK_RATE
+          recordingAnchor,
+          firstPictureTimestamp,
+          first.randomAccessTime,
+          H264_CLOCK_RATE
         );
         recordingAnchor = undefined;
         firstPictureTimestamp = undefined;
@@ -229,8 +259,10 @@ const startH264Attempt = (
           continue;
         }
         /* The audio sample entry stores its rate in a 16-bit integer. */
-        if (candidate.sampleRate > 65535 ||
-            !MediaSource.isTypeSupported(`audio/mp4; codecs="${candidate.codec}"`)) {
+        if (
+          candidate.sampleRate > 65535 ||
+          !MediaSource.isTypeSupported(`audio/mp4; codecs="${candidate.codec}"`)
+        ) {
           continue;
         }
         audioFormat = candidate;
@@ -271,7 +303,9 @@ const startH264Attempt = (
       timeline.abort();
     }
     if (!stopped && sync && !sync.hasAnchor('video')) {
-      throw new Error('RTP H.264 source ended before synchronization anchor was available');
+      throw new Error(
+        'RTP H.264 source ended before synchronization anchor was available'
+      );
     }
     finishTracks();
   };
@@ -287,131 +321,158 @@ const startH264Attempt = (
       if (recoverAudioStartup()) {
         return;
       }
-      throw new Error('RTP AAC source ended before synchronization anchor was available');
+      throw new Error(
+        'RTP AAC source ended before synchronization anchor was available'
+      );
     }
     finishTracks();
   };
 
   try {
     video.addEventListener('timeupdate', progress);
-    stopSession = startRtspSession(urls, offset, {
-      selectTracks: (description) => {
-        for (const track of description.tracks) {
-          if (track.media !== 'video') {
-            continue;
-          }
-          for (const entry of track.payloads) {
-            if (entry.encoding !== 'H264' || entry.clockRate !== H264_CLOCK_RATE) {
+    stopSession = startRtspSession(
+      urls,
+      offset,
+      {
+        selectTracks: (description) => {
+          for (const track of description.tracks) {
+            if (track.media !== 'video') {
               continue;
             }
-            try {
-              format = parseH264Format(entry.formatParameters);
-            } catch {
-              continue;
+            for (const entry of track.payloads) {
+              if (
+                entry.encoding !== 'H264' ||
+                entry.clockRate !== H264_CLOCK_RATE
+              ) {
+                continue;
+              }
+              try {
+                format = parseH264Format(entry.formatParameters);
+              } catch {
+                continue;
+              }
+              payload = entry;
+              videoControlUri = track.controlUri;
+              const audioTrack = selectAudio(description);
+              return audioTrack ? [track, audioTrack] : [track];
             }
-            payload = entry;
-            videoControlUri = track.controlUri;
-            const audioTrack = selectAudio(description);
-            return audioTrack ? [track, audioTrack] : [track];
           }
-        }
-        throw new Error('No supported RTP H.264 video track');
-      },
-      onTracks: () => {
-        if (!payload || !format) {
-          throw new Error('Missing RTP H.264 payload description');
-        }
-        assembler = createH264AccessUnitAssembler(payload.payloadType, format);
-        if (audioFormat) {
-          audioMetrics = createAacMetrics(audioFormat);
-          options?.onAudioMetrics?.(audioMetrics.read);
-          audioDepacketizer = createAacDepacketizer(audioFormat);
-          audioTimeline = createAacTrackTimeline(audioFormat);
-          sync = createAvSync(audioFormat);
-        }
-        /* Configure the sink for negotiated tracks, not the requested ones. */
-        sink = createMp4Sink(video, () => end(!options?.recording), fail, {
-          separateTracks: audioFormat !== undefined
-        });
-        options?.onAudioSelected?.(audioFormat !== undefined);
-      },
-      /* Neither a live nor a recording stream should stall indefinitely. */
-      onPlay: (range, rtpInfo) => {
-        if (options?.onRecordingClock && videoControlUri) {
-          recordingAnchor = readRecordingAnchor(range, rtpInfo, videoControlUri);
-        }
-        armDeadline();
-      },
-      onPacket: (track, kind, data) => {
-        if (stopped || finishing) {
-          return;
-        }
-        const isAudio = track.description.media === 'audio';
-        if (isAudio ? audioEnded : videoEnded) {
-          return;
-        }
-        transport.addBytes(data.byteLength);
-        if (kind === 'rtp') {
-          const packet = parseRtpPacket(data);
-          if (isAudio) {
-            if (!audioDepacketizer || !audioTimeline || !sync || packet.payloadType !== audioFormat?.payloadType) {
-              return;
+          throw new Error('No supported RTP H.264 video track');
+        },
+        onTracks: () => {
+          if (!payload || !format) {
+            throw new Error('Missing RTP H.264 payload description');
+          }
+          assembler = createH264AccessUnitAssembler(
+            payload.payloadType,
+            format
+          );
+          if (audioFormat) {
+            audioMetrics = createAacMetrics(audioFormat);
+            options?.onAudioMetrics?.(audioMetrics.read);
+            audioDepacketizer = createAacDepacketizer(audioFormat);
+            audioTimeline = createAacTrackTimeline(audioFormat);
+            sync = createAvSync(audioFormat);
+          }
+          /* Configure the sink for negotiated tracks, not the requested ones. */
+          sink = createMp4Sink(video, () => end(!options?.recording), fail, {
+            separateTracks: audioFormat !== undefined
+          });
+          options?.onAudioSelected?.(audioFormat !== undefined);
+        },
+        /* Neither a live nor a recording stream should stall indefinitely. */
+        onPlay: (range, rtpInfo) => {
+          if (options?.onRecordingClock && videoControlUri) {
+            recordingAnchor = readRecordingAnchor(
+              range,
+              rtpInfo,
+              videoControlUri
+            );
+          }
+          armDeadline();
+        },
+        onPacket: (track, kind, data) => {
+          if (stopped || finishing) {
+            return;
+          }
+          const isAudio = track.description.media === 'audio';
+          if (isAudio ? audioEnded : videoEnded) {
+            return;
+          }
+          transport.addBytes(data.byteLength);
+          if (kind === 'rtp') {
+            const packet = parseRtpPacket(data);
+            if (isAudio) {
+              if (
+                !audioDepacketizer ||
+                !audioTimeline ||
+                !sync ||
+                packet.payloadType !== audioFormat?.payloadType
+              ) {
+                return;
+              }
+              transport.packet('audio', packet);
+              if (audioSource !== undefined && audioSource !== packet.ssrc) {
+                throw new Error('RTP AAC source changed');
+              }
+              if (audioSource === undefined) {
+                sync.bindSource('audio', packet.ssrc);
+                audioSource = packet.ssrc;
+              }
+              for (const unit of audioDepacketizer.push(packet)) {
+                if (stopped) {
+                  break;
+                }
+                const sample = audioTimeline.push(unit);
+                audioMetrics?.push(unit);
+                appendSegments(sync.pushAudio(sample));
+              }
+            } else {
+              if (!assembler || packet.payloadType !== payload?.payloadType) {
+                return;
+              }
+              transport.packet('video', packet);
+              if (source !== undefined && source !== packet.ssrc) {
+                throw new Error('RTP H.264 source changed');
+              }
+              if (source === undefined) {
+                sync?.bindSource('video', packet.ssrc);
+                source = packet.ssrc;
+              }
+              for (const unit of assembler.push(packet)) {
+                submit(unit);
+              }
             }
-            transport.packet('audio', packet);
-            if (audioSource !== undefined && audioSource !== packet.ssrc) {
-              throw new Error('RTP AAC source changed');
-            }
-            if (audioSource === undefined) {
-              sync.bindSource('audio', packet.ssrc);
-              audioSource = packet.ssrc;
-            }
-            for (const unit of audioDepacketizer.push(packet)) {
+          } else {
+            for (const packet of parseRtcpPackets(data)) {
               if (stopped) {
                 break;
               }
-              const sample = audioTimeline.push(unit);
-              audioMetrics?.push(unit);
-              appendSegments(sync.pushAudio(sample));
-            }
-          } else {
-            if (!assembler || packet.payloadType !== payload?.payloadType) {
-              return;
-            }
-            transport.packet('video', packet);
-            if (source !== undefined && source !== packet.ssrc) {
-              throw new Error('RTP H.264 source changed');
-            }
-            if (source === undefined) {
-              sync?.bindSource('video', packet.ssrc);
-              source = packet.ssrc;
-            }
-            for (const unit of assembler.push(packet)) {
-              submit(unit);
-            }
-          }
-        } else {
-          for (const packet of parseRtcpPackets(data)) {
-            if (stopped) {
-              break;
-            }
-            if (packet.type === 'senderReport' && sync) {
-              appendSegments(sync.pushReport(isAudio ? 'audio' : 'video', packet));
-            } else if (packet.type === 'bye') {
-              const selectedSource = isAudio ? audioSource : source;
-              if (selectedSource !== undefined && packet.sources.includes(selectedSource)) {
-                if (isAudio) {
-                  finishAudio();
-                } else {
-                  finishVideo();
+              if (packet.type === 'senderReport' && sync) {
+                appendSegments(
+                  sync.pushReport(isAudio ? 'audio' : 'video', packet)
+                );
+              } else if (packet.type === 'bye') {
+                const selectedSource = isAudio ? audioSource : source;
+                if (
+                  selectedSource !== undefined &&
+                  packet.sources.includes(selectedSource)
+                ) {
+                  if (isAudio) {
+                    finishAudio();
+                  } else {
+                    finishVideo();
+                  }
+                  break;
                 }
-                break;
               }
             }
           }
-        }
+        },
+        onEnded: fail
       },
-      onEnded: fail
-    }, { retryUnavailable: options?.autoRetry === true });
+      { retryUnavailable: options?.autoRetry === true }
+    );
   } catch (error) {
     fail(error);
   }
@@ -423,18 +484,37 @@ const startH264Attempt = (
  */
 export const startH264VideoStream = (
   video: HTMLVideoElement,
-  urls: { readonly url: string; readonly websocketUrl: string; readonly tokenUrl: string },
+  urls: {
+    readonly url: string;
+    readonly websocketUrl: string;
+    readonly tokenUrl: string;
+  },
   offset: number,
   onEnded: (retry: boolean) => void,
   options?: H264StreamOptions
 ): (() => void) => {
-  let stop = startH264Attempt(video, urls, offset, onEnded, options,
-    options?.audio && !options.recording ? () => {
-      const url = new URL(urls.url);
-      url.searchParams.set('audio', '0');
-      stop = startH264Attempt(video, { ...urls, url: url.href }, offset, onEnded, {
-        ...options, audio: false
-      });
-    } : undefined);
+  let stop = startH264Attempt(
+    video,
+    urls,
+    offset,
+    onEnded,
+    options,
+    options?.audio && !options.recording
+      ? () => {
+          const url = new URL(urls.url);
+          url.searchParams.set('audio', '0');
+          stop = startH264Attempt(
+            video,
+            { ...urls, url: url.href },
+            offset,
+            onEnded,
+            {
+              ...options,
+              audio: false
+            }
+          );
+        }
+      : undefined
+  );
   return () => stop();
 };

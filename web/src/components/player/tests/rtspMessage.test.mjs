@@ -25,7 +25,9 @@ const decoder = new TextDecoder();
 const uri = 'rtsp://camera/axis-media/media.amp?camera=1';
 const bytes = (text) => encoder.encode(text);
 const concat = (...parts) => {
-  const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  const result = new Uint8Array(
+    parts.reduce((sum, part) => sum + part.length, 0)
+  );
   let offset = 0;
   for (const part of parts) {
     result.set(part, offset);
@@ -36,7 +38,10 @@ const concat = (...parts) => {
 const response = (headers = '', body = new Uint8Array(0)) =>
   concat(bytes(`RTSP/1.0 200 OK\r\nCSeq: 1\r\n${headers}\r\n`), body);
 const interleaved = (channel, data) =>
-  concat(Uint8Array.of(0x24, channel, data.length >> 8, data.length & 255), data);
+  concat(
+    Uint8Array.of(0x24, channel, data.length >> 8, data.length & 255),
+    data
+  );
 
 test('serializes RTSP requests with CRLF and an exact header terminator', () => {
   const request = serializeRtspRequest('OPTIONS', uri, { CSeq: '1' });
@@ -111,12 +116,10 @@ test('preserves an SDP body followed by packets and another response', () => {
   const rtcp = interleaved(8, Uint8Array.of(0x80, 200, 0, 0, 0x80, 203, 0, 0));
   const data = concat(first, rtp, rtcp, response('Session: token\r\n'));
   const messages = new RtspParser().parse(data);
-  assert.deepEqual(messages.map((message) => message.type), [
-    'response',
-    'interleaved',
-    'interleaved',
-    'response'
-  ]);
+  assert.deepEqual(
+    messages.map((message) => message.type),
+    ['response', 'interleaved', 'interleaved', 'response']
+  );
   assert.deepEqual(messages[0].body, body);
   assert.equal(messages[1].channel, 5);
   assert.deepEqual(messages[1].data, rtp.slice(4));

@@ -22,7 +22,10 @@ export const createAacMetrics = (format: AacFormat) => {
     ticks += unit.duration;
     bytes += unit.data.byteLength;
     if (ticks >= format.sampleRate) {
-      metrics = { ...configuration, audioBitrate: bytes * 8 * format.sampleRate / ticks };
+      metrics = {
+        ...configuration,
+        audioBitrate: (bytes * 8 * format.sampleRate) / ticks
+      };
       ticks = 0;
       bytes = 0;
     }

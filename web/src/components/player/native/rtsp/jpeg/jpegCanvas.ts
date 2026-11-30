@@ -142,7 +142,12 @@ export const createJpegCanvasRenderer = (
       };
       image.onload = () => {
         try {
-          if (active && isCurrent(entry) && image.naturalWidth && image.naturalHeight) {
+          if (
+            active &&
+            isCurrent(entry) &&
+            image.naturalWidth &&
+            image.naturalHeight
+          ) {
             const { naturalWidth: width, naturalHeight: height } = image;
             resize(width, height);
             context!.drawImage(image, 0, 0);
@@ -304,11 +309,18 @@ export const createJpegCanvasRenderer = (
 
   const readMetrics = () => {
     const time = performance.now();
-    const playbackFrameRate = previousSample && time > previousSample.time
-      ? (presentedFrames - previousSample.frames) * 1000 / (time - previousSample.time)
-      : undefined;
+    const playbackFrameRate =
+      previousSample && time > previousSample.time
+        ? ((presentedFrames - previousSample.frames) * 1000) /
+          (time - previousSample.time)
+        : undefined;
     previousSample = { time, frames: presentedFrames };
-    return { presentedFrames, discardedFrames, queuedFrames: queue.length, playbackFrameRate };
+    return {
+      presentedFrames,
+      discardedFrames,
+      queuedFrames: queue.length,
+      playbackFrameRate
+    };
   };
 
   return { start, push, stop, finish, readMetrics };

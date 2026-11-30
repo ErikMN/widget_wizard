@@ -22,7 +22,10 @@ export interface H264TrackSample extends H264TimedSample {
  */
 export class H264TimingError extends Error {
   constructor(error: unknown) {
-    super(error instanceof Error ? error.message : 'H.264 picture timing failed', { cause: error });
+    super(
+      error instanceof Error ? error.message : 'H.264 picture timing failed',
+      { cause: error }
+    );
   }
 }
 
@@ -55,7 +58,10 @@ export const createH264TrackTimeline = () => {
     closed = true;
   };
 
-  const mapSamples = (current: TimingRun, samples: readonly H264TimedSample[]): H264TrackSample[] => {
+  const mapSamples = (
+    current: TimingRun,
+    samples: readonly H264TimedSample[]
+  ): H264TrackSample[] => {
     /* Commit boundaries only after the whole returned batch is valid. */
     let nextDecodeEnd = decodeEnd;
     let nextPresentationFloor = presentationFloor;
@@ -67,8 +73,10 @@ export const createH264TrackTimeline = () => {
         if (!sample.unit.isIdr) {
           throw new Error('H.264 timing run must start with an IDR');
         }
-        shift = nextDecodeEnd !== undefined && sample.decodeTimestamp < nextDecodeEnd
-          ? BigInt(nextDecodeEnd) - BigInt(sample.decodeTimestamp) : 0n;
+        shift =
+          nextDecodeEnd !== undefined && sample.decodeTimestamp < nextDecodeEnd
+            ? BigInt(nextDecodeEnd) - BigInt(sample.decodeTimestamp)
+            : 0n;
       }
       if (
         current.presentationFloor !== undefined &&
@@ -80,7 +88,8 @@ export const createH264TrackTimeline = () => {
       const result = timedSample(sample, timestamp, sample.duration);
       if (
         nextDecodeEnd !== undefined &&
-        (timestamp < nextDecodeEnd || (!startsRun && timestamp !== nextDecodeEnd))
+        (timestamp < nextDecodeEnd ||
+          (!startsRun && timestamp !== nextDecodeEnd))
       ) {
         throw new Error('Inconsistent H.264 track decode time');
       }
@@ -89,9 +98,12 @@ export const createH264TrackTimeline = () => {
        * display interval. Only its presentation timestamp is known
        * here. Require the following run to start strictly after it.
        */
-      const floor = result.presentationTimestamp + (current.usesHrd ? 1 : result.duration);
-      nextPresentationFloor = nextPresentationFloor === undefined
-        ? floor : Math.max(nextPresentationFloor, floor);
+      const floor =
+        result.presentationTimestamp + (current.usesHrd ? 1 : result.duration);
+      nextPresentationFloor =
+        nextPresentationFloor === undefined
+          ? floor
+          : Math.max(nextPresentationFloor, floor);
       output.push({ ...result, startsRun });
     }
     current.decodeShift = shift;
@@ -126,7 +138,10 @@ export const createH264TrackTimeline = () => {
       }
       const pts = clock(unit);
       try {
-        if (run.presentationFloor !== undefined && pts < run.presentationFloor) {
+        if (
+          run.presentationFloor !== undefined &&
+          pts < run.presentationFloor
+        ) {
           throw new Error('H.264 presentation time overlaps a preceding run');
         }
         return mapSamples(run, run.timeline.push(unit, pts));

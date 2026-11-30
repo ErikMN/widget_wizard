@@ -75,8 +75,13 @@ export const createH264ParameterSetStore = (format: H264Format) => {
       throw new Error('H.264 PPS quantization does not match its SPS');
     }
     const widthInMbs = sps.info.codedWidth / 16;
-    const mapUnits = widthInMbs * (sps.info.codedHeight / 16) / (sps.info.frameMbsOnly ? 1 : 2);
-    if (pps.info.sliceGroupChangeRate !== undefined && pps.info.sliceGroupChangeRate > mapUnits) {
+    const mapUnits =
+      (widthInMbs * (sps.info.codedHeight / 16)) /
+      (sps.info.frameMbsOnly ? 1 : 2);
+    if (
+      pps.info.sliceGroupChangeRate !== undefined &&
+      pps.info.sliceGroupChangeRate > mapUnits
+    ) {
       throw new Error('H.264 PPS slice group change rate exceeds picture size');
     }
     if (pps.info.sliceGroupRunLengths?.some((length) => length > mapUnits)) {
@@ -87,10 +92,15 @@ export const createH264ParameterSetStore = (format: H264Format) => {
         rectangle.bottomRight >= mapUnits ||
         rectangle.topLeft % widthInMbs > rectangle.bottomRight % widthInMbs
       ) {
-        throw new Error('H.264 PPS slice group rectangle exceeds picture bounds');
+        throw new Error(
+          'H.264 PPS slice group rectangle exceeds picture bounds'
+        );
       }
     }
-    if (pps.info.sliceGroupMapUnits !== undefined && pps.info.sliceGroupMapUnits !== mapUnits) {
+    if (
+      pps.info.sliceGroupMapUnits !== undefined &&
+      pps.info.sliceGroupMapUnits !== mapUnits
+    ) {
       throw new Error('H.264 PPS slice group map size does not match its SPS');
     }
     return { sps, pps };

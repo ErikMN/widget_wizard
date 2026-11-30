@@ -158,7 +158,11 @@ const parseHead = (text: string): RtspResponse | RtspRequest => {
 export class RtspParser {
   private readonly header = new Uint8Array(HEADER_LIMIT);
   private headerLength = 0;
-  private pending?: { message: RtspMessage; bytes: Uint8Array; written: number };
+  private pending?: {
+    message: RtspMessage;
+    bytes: Uint8Array;
+    written: number;
+  };
 
   parse(chunk: Uint8Array): RtspMessage[] {
     const messages: RtspMessage[] = [];

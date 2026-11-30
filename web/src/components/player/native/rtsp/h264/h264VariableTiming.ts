@@ -6,7 +6,11 @@
  * in decoding order. This is a playback schedule, not sender DTS.
  */
 import { MAX_ACCESS_UNIT_BYTES } from './h264Depacketizer';
-import { timedSample, type H264TimedSample, type PendingSample } from './h264TimedSample';
+import {
+  timedSample,
+  type H264TimedSample,
+  type PendingSample
+} from './h264TimedSample';
 
 /* A reorder bound limits inversions, not the lifetime of a picture
  * waiting for its next presentation timestamp. Bound the decode queue
@@ -32,7 +36,8 @@ export const createH264VariableTimeline = (reorder: number) => {
 
   const finalize = () => {
     const first = presentation[0];
-    first.duration = presentation[1].presentationTimestamp - first.presentationTimestamp;
+    first.duration =
+      presentation[1].presentationTimestamp - first.presentationTimestamp;
     lastFinalized = first.presentationTimestamp;
     presentation.shift();
   };
@@ -62,7 +67,10 @@ export const createH264VariableTimeline = (reorder: number) => {
       firstTimestamp = pts;
       decodeTimestamp = pts;
     }
-    if (pts < firstTimestamp || (lastFinalized !== undefined && pts <= lastFinalized)) {
+    if (
+      pts < firstTimestamp ||
+      (lastFinalized !== undefined && pts <= lastFinalized)
+    ) {
       throw new Error('H.264 picture exceeds the presentation reorder bound');
     }
 
@@ -71,7 +79,10 @@ export const createH264VariableTimeline = (reorder: number) => {
      * are earlier than this one, so only the sorted queue is relevant.
      */
     let index = 0;
-    while (index < presentation.length && presentation[index].presentationTimestamp < pts) {
+    while (
+      index < presentation.length &&
+      presentation[index].presentationTimestamp < pts
+    ) {
       index++;
     }
     if (presentation[index]?.presentationTimestamp === pts) {
@@ -81,8 +92,14 @@ export const createH264VariableTimeline = (reorder: number) => {
       throw new Error('H.264 picture exceeds the presentation reorder bound');
     }
 
-    const size = sample.unit.nalUnits.reduce((total, nal) => total + nal.length, 0);
-    if (decoding.length >= MAX_PENDING_PICTURES || bytes + size > MAX_ACCESS_UNIT_BYTES) {
+    const size = sample.unit.nalUnits.reduce(
+      (total, nal) => total + nal.length,
+      0
+    );
+    if (
+      decoding.length >= MAX_PENDING_PICTURES ||
+      bytes + size > MAX_ACCESS_UNIT_BYTES
+    ) {
       throw new Error('H.264 variable timing exceeds storage limits');
     }
     const picture = { ...sample, bytes: size };

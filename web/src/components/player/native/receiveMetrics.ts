@@ -11,9 +11,10 @@ export const createReceiveMetrics = (now = () => performance.now()) => {
 
   const read = () => {
     const time = now();
-    const receiveRate = previous && time > previous.time
-      ? (receivedBytes - previous.bytes) * 8000 / (time - previous.time)
-      : undefined;
+    const receiveRate =
+      previous && time > previous.time
+        ? ((receivedBytes - previous.bytes) * 8000) / (time - previous.time)
+        : undefined;
     previous = { time, bytes: receivedBytes };
     return { receivedBytes, receiveRate };
   };

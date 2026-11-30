@@ -44,20 +44,31 @@ export const createPlaybackMetrics = (now = () => performance.now()) => {
       return { ...timing, bufferAhead };
     }
 
-    const { totalVideoFrames, droppedVideoFrames } = video.getVideoPlaybackQuality();
-    if (!Number.isSafeInteger(totalVideoFrames) || totalVideoFrames < 0 ||
-        !Number.isSafeInteger(droppedVideoFrames) || droppedVideoFrames < 0 ||
-        droppedVideoFrames > totalVideoFrames) {
+    const { totalVideoFrames, droppedVideoFrames } =
+      video.getVideoPlaybackQuality();
+    if (
+      !Number.isSafeInteger(totalVideoFrames) ||
+      totalVideoFrames < 0 ||
+      !Number.isSafeInteger(droppedVideoFrames) ||
+      droppedVideoFrames < 0 ||
+      droppedVideoFrames > totalVideoFrames
+    ) {
       previous = undefined;
       return { ...timing, bufferAhead };
     }
     let playbackFrameRate: number | undefined;
-    if (previous && time > previous.time && totalVideoFrames >= previous.total &&
-        droppedVideoFrames >= previous.dropped) {
-      const presented = totalVideoFrames - previous.total -
+    if (
+      previous &&
+      time > previous.time &&
+      totalVideoFrames >= previous.total &&
+      droppedVideoFrames >= previous.dropped
+    ) {
+      const presented =
+        totalVideoFrames -
+        previous.total -
         (droppedVideoFrames - previous.dropped);
       if (presented >= 0) {
-        playbackFrameRate = presented * 1000 / (time - previous.time);
+        playbackFrameRate = (presented * 1000) / (time - previous.time);
       }
     }
     previous = { time, total: totalVideoFrames, dropped: droppedVideoFrames };
@@ -67,8 +78,10 @@ export const createPlaybackMetrics = (now = () => performance.now()) => {
       bufferAhead,
       totalFrames: totalVideoFrames,
       droppedFrames: droppedVideoFrames,
-      droppedFramePercent: totalVideoFrames > 0
-        ? droppedVideoFrames * 100 / totalVideoFrames : undefined,
+      droppedFramePercent:
+        totalVideoFrames > 0
+          ? (droppedVideoFrames * 100) / totalVideoFrames
+          : undefined,
       playbackFrameRate
     };
   };

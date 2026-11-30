@@ -8,39 +8,75 @@ let configuration;
 let audioFormat;
 let parseAacFormat;
 before(async () => {
-  server = await createServer({ configFile: false, server: { middlewareMode: true } });
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true }
+  });
   const base = '/src/components/player/native';
   ({ createAvSync } = await server.ssrLoadModule(base + '/rtsp/avSync.ts'));
-  const { parseH264Format } = await server.ssrLoadModule(base + '/rtsp/h264/h264Format.ts');
-  const { createH264ParameterSetStore } = await server.ssrLoadModule(base + '/rtsp/h264/h264Configuration.ts');
-  configuration = createH264ParameterSetStore(parseH264Format(
-    'sprop-parameter-sets=Z0LACtolsBEAAAMAAQAAAwAUjxImoA==,aM4PyA=='
-  )).resolve(0);
-  ({ parseAacFormat } = await server.ssrLoadModule(base + '/rtsp/aac/aacFormat.ts'));
+  const { parseH264Format } = await server.ssrLoadModule(
+    base + '/rtsp/h264/h264Format.ts'
+  );
+  const { createH264ParameterSetStore } = await server.ssrLoadModule(
+    base + '/rtsp/h264/h264Configuration.ts'
+  );
+  configuration = createH264ParameterSetStore(
+    parseH264Format(
+      'sprop-parameter-sets=Z0LACtolsBEAAAMAAQAAAwAUjxImoA==,aM4PyA=='
+    )
+  ).resolve(0);
+  ({ parseAacFormat } = await server.ssrLoadModule(
+    base + '/rtsp/aac/aacFormat.ts'
+  ));
   audioFormat = parseAacFormat({
-    encoding: 'MPEG4-GENERIC', payloadType: 97, clockRate: 48000, channels: 1,
-    formatParameters: 'streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
+    encoding: 'MPEG4-GENERIC',
+    payloadType: 97,
+    clockRate: 48000,
+    channels: 1,
+    formatParameters:
+      'streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1188;' +
       'sizelength=13;indexlength=3;indexdeltalength=3'
   });
 });
 after(async () => server?.close());
 
 const video = (pts = 0, dts = pts, startsRun = true, ssrc = 1) => ({
-  unit: { configuration, ssrc, timestamp: (0xfffffff0 + pts) >>> 0,
-    isIdr: startsRun, discontinuity: startsRun, nalUnits: [Uint8Array.of(startsRun ? 0x65 : 0x41, 1)] },
-  startsRun, presentationTimestamp: pts, decodeTimestamp: dts, compositionOffset: pts - dts, duration: 3600
+  unit: {
+    configuration,
+    ssrc,
+    timestamp: (0xfffffff0 + pts) >>> 0,
+    isIdr: startsRun,
+    discontinuity: startsRun,
+    nalUnits: [Uint8Array.of(startsRun ? 0x65 : 0x41, 1)]
+  },
+  startsRun,
+  presentationTimestamp: pts,
+  decodeTimestamp: dts,
+  compositionOffset: pts - dts,
+  duration: 3600
 });
 const audio = (timestamp = 0n, ssrc = 2) => ({
-  unit: { ssrc, timestamp: (42 + Number(timestamp)) >>> 0, duration: 1024,
-    discontinuity: timestamp === 0n, data: Uint8Array.of(1, 2) },
+  unit: {
+    ssrc,
+    timestamp: (42 + Number(timestamp)) >>> 0,
+    duration: 1024,
+    discontinuity: timestamp === 0n,
+    data: Uint8Array.of(1, 2)
+  },
   decodeTimestamp: timestamp
 });
 const report = (ssrc, timestamp, ntpFraction = 0, ntpSeconds = 100) => ({
-  type: 'senderReport', ssrc, rtpTimestamp: timestamp, ntpSeconds, ntpFraction,
-  packetCount: 1, octetCount: 100
+  type: 'senderReport',
+  ssrc,
+  rtpTimestamp: timestamp,
+  ntpSeconds,
+  ntpFraction,
+  packetCount: 1,
+  octetCount: 100
 });
 const sequence = (segment) => new DataView(segment.bytes.buffer).getUint32(20);
-const decodeTime = (segment) => new DataView(segment.bytes.buffer).getBigUint64(60);
+const decodeTime = (segment) =>
+  new DataView(segment.bytes.buffer).getBigUint64(60);
 
 test('waits for both timed tracks and sender reports and drains in decode order', () => {
   const sync = createAvSync(audioFormat);
@@ -50,8 +86,14 @@ test('waits for both timed tracks and sender reports and drains in decode order'
   assert.deepEqual(sync.pushVideo(video(3600, 0, false)), []);
   assert.deepEqual(sync.pushReport('audio', report(2, 42, 0x40000000)), []);
   const output = sync.pushReport('video', report(1, 0xfffffff0));
-  assert.deepEqual(output.map((segment) => segment.track), ['video', 'audio', 'video', 'audio', 'audio', 'video']);
-  assert.deepEqual(output.map((segment) => segment.initialization), [true, true, false, false, false, false]);
+  assert.deepEqual(
+    output.map((segment) => segment.track),
+    ['video', 'audio', 'video', 'audio', 'audio', 'video']
+  );
+  assert.deepEqual(
+    output.map((segment) => segment.initialization),
+    [true, true, false, false, false, false]
+  );
   const samples = output.filter((segment) => !segment.initialization);
   assert.deepEqual(samples.map(sequence), [1, 2, 3, 4]);
   assert.deepEqual(samples.map(decodeTime), [0n, 13920n, 14944n, 3600n]);
@@ -96,7 +138,10 @@ test('rejects source changes before and after synchronization', () => {
       sync.pushReport('video', report(1, 0xfffffff0));
       sync.pushReport('audio', report(2, 42));
     }
-    assert.throws(() => sync.pushVideo(video(3600, 3600, false, 3)), /source change/);
+    assert.throws(
+      () => sync.pushVideo(video(3600, 3600, false, 3)),
+      /source change/
+    );
     assert.throws(() => sync.pushAudio(audio()), /closed/);
   }
 });
@@ -113,7 +158,10 @@ test('bounds retained samples by count and bytes and closes on overflow', () => 
   const sample = video();
   sample.unit.nalUnits = [new Uint8Array(32 * 1024 * 1024)];
   assert.throws(() => large.pushVideo(sample), /storage limits/);
-  assert.throws(() => large.pushReport('video', report(1, 0xfffffff0)), /closed/);
+  assert.throws(
+    () => large.pushReport('video', report(1, 0xfffffff0)),
+    /closed/
+  );
 });
 
 test('rejects incomplete startup on finish and releases pending samples on close', () => {
@@ -137,7 +185,10 @@ test('closes if startup muxing fails rather than exposing partial output', () =>
   sync.pushVideo(invalid);
   sync.pushAudio(audio());
   sync.pushReport('video', report(1, 0xfffffff0));
-  assert.throws(() => sync.pushReport('audio', report(2, 42)), /no coded picture/);
+  assert.throws(
+    () => sync.pushReport('audio', report(2, 42)),
+    /no coded picture/
+  );
   assert.throws(() => sync.pushVideo(video()), /closed/);
 });
 
@@ -205,8 +256,12 @@ test('rejects an invalid first video RTP timestamp rather than normalizing it', 
 
 test('aligns earlier audio using fractional video clock ticks at 44100 Hz', () => {
   const format = parseAacFormat({
-    encoding: 'MPEG4-GENERIC', payloadType: 97, clockRate: 44100, channels: 2,
-    formatParameters: 'streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1210;' +
+    encoding: 'MPEG4-GENERIC',
+    payloadType: 97,
+    clockRate: 44100,
+    channels: 2,
+    formatParameters:
+      'streamtype=5;profile-level-id=2;mode=AAC-hbr;config=1210;' +
       'sizelength=13;indexlength=3;indexdeltalength=3'
   });
   const sync = createAvSync(format);
@@ -254,7 +309,10 @@ test('binds RTP sources before the first timed sample and retains matching repor
   assert.equal(sync.hasAnchor('video'), true);
   const output = sync.pushAudio(audio());
   assert.equal(sync.hasAnchor('audio'), true);
-  assert.deepEqual(output.filter((segment) => !segment.initialization).map(decodeTime), [0n, 12000n]);
+  assert.deepEqual(
+    output.filter((segment) => !segment.initialization).map(decodeTime),
+    [0n, 12000n]
+  );
   sync.finish();
 });
 

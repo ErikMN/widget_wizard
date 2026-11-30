@@ -53,7 +53,10 @@ const readInitialDelays = (
   return delays;
 };
 
-const readBufferingPeriod = (reader: H264BitReader, sps: H264Sps): H264BufferingPeriod => {
+const readBufferingPeriod = (
+  reader: H264BitReader,
+  sps: H264Sps
+): H264BufferingPeriod => {
   if (!sps.vui?.nalHrd && !sps.vui?.vclHrd) {
     throw new Error('H.264 buffering period requires HRD parameters');
   }
@@ -71,13 +74,20 @@ const readBufferingPeriod = (reader: H264BitReader, sps: H264Sps): H264Buffering
 /* Table D-1: number of possible clock timestamps for each pic_struct. */
 const CLOCK_TIMESTAMPS = [1, 1, 1, 2, 2, 3, 3, 2, 3];
 
-const readClockValue = (reader: H264BitReader, width: number, maximum: number) => {
+const readClockValue = (
+  reader: H264BitReader,
+  width: number,
+  maximum: number
+) => {
   if (reader.readBits(width) > maximum) {
     throw new Error('Invalid H.264 SEI clock timestamp');
   }
 };
 
-const skipClockTimestamp = (reader: H264BitReader, timeOffsetLength: number) => {
+const skipClockTimestamp = (
+  reader: H264BitReader,
+  timeOffsetLength: number
+) => {
   readClockValue(reader, 2, 2); /* ct_type */
   reader.readFlag(); /* nuit_field_based_flag */
   readClockValue(reader, 5, 6); /* counting_type */
@@ -98,13 +108,22 @@ const skipClockTimestamp = (reader: H264BitReader, timeOffsetLength: number) => 
   reader.readBits(timeOffsetLength); /* time_offset */
 };
 
-const readPictureTiming = (reader: H264BitReader, sps: H264Sps): H264PictureTiming => {
+const readPictureTiming = (
+  reader: H264BitReader,
+  sps: H264Sps
+): H264PictureTiming => {
   const hrd = sps.vui?.nalHrd ?? sps.vui?.vclHrd;
   if (!hrd && !sps.vui?.picStructPresent) {
-    throw new Error('H.264 picture timing requires HRD or picture structure signalling');
+    throw new Error(
+      'H.264 picture timing requires HRD or picture structure signalling'
+    );
   }
-  const cpbRemovalDelay = hrd ? reader.readBits(hrd.cpbRemovalDelayLength) : undefined;
-  const dpbOutputDelay = hrd ? reader.readBits(hrd.dpbOutputDelayLength) : undefined;
+  const cpbRemovalDelay = hrd
+    ? reader.readBits(hrd.cpbRemovalDelayLength)
+    : undefined;
+  const dpbOutputDelay = hrd
+    ? reader.readBits(hrd.dpbOutputDelayLength)
+    : undefined;
 
   let picStruct: number | undefined;
   if (sps.vui?.picStructPresent) {
@@ -129,7 +148,11 @@ const checkPayloadEnd = (reader: H264BitReader) => {
   if (reader.remaining === 0) {
     return;
   }
-  if (reader.remaining > 7 || !reader.readFlag() || reader.readBits(reader.remaining) !== 0) {
+  if (
+    reader.remaining > 7 ||
+    !reader.readFlag() ||
+    reader.readBits(reader.remaining) !== 0
+  ) {
     throw new Error('Invalid or unsupported H.264 SEI payload ending');
   }
 };
