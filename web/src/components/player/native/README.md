@@ -111,8 +111,13 @@ the active stream when the statistics panel samples them. HTTP images
 report dimensions and common startup metrics. HTTP MP4 reports an
 open-ended media timeline. Neither supplies a placeholder volume.
 
-Stopping or hiding the page closes the connection. Returning to the
-page restarts playback only if the user has not pressed Stop.
+Stopping or hiding the page closes the connection. An explicit Stop on a
+live stream displays a faded JPEG snapshot behind the no-video icon.
+The snapshot uses the current camera and image settings, and is cleared
+on restart or a change of stream settings. A failed snapshot request
+leaves the black background. Recording playback and automatic suspension
+do not request snapshots. Returning to the page restarts playback only
+if the user has not pressed Stop.
 The controls distinguish a requested stream from one that has reported
 playback. Termination clears snapshots and statistics and shows the
 no-video indicator. Stop and Refresh remain available.

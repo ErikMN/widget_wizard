@@ -30,6 +30,7 @@ import { PlayerControls } from './PlayerControls';
 import { SystemStatsOverlay } from './SystemStatsOverlay';
 import { getImageURL } from './GetImageURL';
 import { PlaybackArea } from './native/PlaybackArea';
+import { getStoppedSnapshotUrl } from './native/streamUrls';
 import {
   getPlayableResolution,
   getSupportedResolutions
@@ -118,6 +119,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
     const [refresh, setRefresh] = useState(0);
     const [host, setHost] = useState(hostname);
     const [expanded, setExpanded] = useState(true);
+    const [stoppedSnapshotUrl, setStoppedSnapshotUrl] = useState<string>();
 
     /**
      * Playback intent is separate from the temporary stream state.
@@ -169,6 +171,11 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       delete parameters.resolution;
       return parameters;
     }, [resolution, vapixParameters]);
+
+    /* A stopped snapshot belongs to the stream settings at the time of Stop. */
+    useLayoutEffect(() => {
+      setStoppedSnapshotUrl(undefined);
+    }, [format, playbackParameters, hostname, secure]);
 
     useEffect(() => {
       /**
@@ -234,6 +241,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       usePlaybackRetry(autoRetry && play && Boolean(host), retryStream);
 
     const onRefresh = useCallback(() => {
+      setStoppedSnapshotUrl(undefined);
       resetRetries();
       playbackRequestedRef.current = true;
       setPlay(true);
@@ -313,15 +321,26 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
 
     const onPlayStop = useCallback(() => {
       if (host) {
+        setStoppedSnapshotUrl(
+          play
+            ? getStoppedSnapshotUrl(
+                host,
+                secure ?? (window.location.protocol === 'https:'),
+                playbackParameters,
+                Date.now()
+              )
+            : undefined
+        );
         playbackRequestedRef.current = false;
         setPlay(false);
         setHost('');
       } else {
+        setStoppedSnapshotUrl(undefined);
         playbackRequestedRef.current = true;
         setHost(hostname);
         setPlay(true);
       }
-    }, [host, hostname]);
+    }, [host, hostname, play, secure, playbackParameters]);
 
     const onScreenshot = useCallback(() => {
       if (videoProperties === undefined) {
@@ -491,7 +510,11 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
                 <Feedback waiting={!!host && play && waiting} />
               </Layer>
               {/* No video indicator */}
-              <Layer>{(!host || ended) && <NoVideoIndicator />}</Layer>
+              <Layer>
+                {(!host || ended) && (
+                  <NoVideoIndicator snapshotUrl={stoppedSnapshotUrl} />
+                )}
+              </Layer>
             </Container>
           </Limiter>
         </SystemStatsOverlay>

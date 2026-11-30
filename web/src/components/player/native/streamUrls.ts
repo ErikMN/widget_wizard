@@ -62,3 +62,24 @@ export const getStreamUrls = (
     }
   }
 };
+
+/* A stopped live stream displays a JPEG, not a recording or another stream. */
+export const getStoppedSnapshotUrl = (
+  host: string,
+  secure: boolean,
+  parameters: VapixParameters,
+  timestamp: number
+): string | undefined => {
+  if (parameters.recordingid !== undefined) {
+    return undefined;
+  }
+
+  const imageParameters: Record<string, string> = { audio: '0' };
+  for (const key of ['camera', 'resolution', 'rotation', 'compression']) {
+    if (parameters[key] !== undefined) {
+      imageParameters[key] = parameters[key];
+    }
+  }
+
+  return getStreamUrls(host, secure, 'JPEG', imageParameters, timestamp)?.url;
+};
