@@ -26,7 +26,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       const src = play
         ? getStreamUrls(
             host,
-            secure ?? (window.location.protocol === 'https:'),
+            secure ?? window.location.protocol === 'https:',
             format,
             parameters,
             refresh
@@ -48,7 +48,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       const src = play
         ? getStreamUrls(
             host,
-            secure ?? (window.location.protocol === 'https:'),
+            secure ?? window.location.protocol === 'https:',
             format,
             parameters,
             refresh
@@ -70,7 +70,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
       const urls = play
         ? getStreamUrls(
             host,
-            secure ?? (window.location.protocol === 'https:'),
+            secure ?? window.location.protocol === 'https:',
             format,
             parameters,
             refresh
@@ -94,7 +94,7 @@ export const PlaybackArea = forwardRef<PlayerNativeElement, PlaybackAreaProps>(
     const urls = play
       ? getStreamUrls(
           host,
-          secure ?? (window.location.protocol === 'https:'),
+          secure ?? window.location.protocol === 'https:',
           format,
           streamParameters,
           refresh

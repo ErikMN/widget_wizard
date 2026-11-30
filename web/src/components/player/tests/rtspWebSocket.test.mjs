@@ -320,7 +320,8 @@ test('reports remote closure, parser errors and socket errors once', async () =>
   for (const terminate of [
     (socket) => socket.remoteClose(1001),
     (socket) => socket.message('unexpected text'),
-    (socket) => socket.message(new TextEncoder().encode('invalid\r\n\r\n').buffer),
+    (socket) =>
+      socket.message(new TextEncoder().encode('invalid\r\n\r\n').buffer),
     (socket) => socket.error()
   ]) {
     const current = start();

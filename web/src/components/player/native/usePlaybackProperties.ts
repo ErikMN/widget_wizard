@@ -17,19 +17,25 @@ export const usePlaybackProperties = (
   }>();
   const [naturalAspectRatio, setNaturalAspectRatio] = useState<number>();
   const [savedVolume, setSavedVolume] = useLocalStorage('streamVolume', 1) as [
-    unknown, (value: number) => void
+    unknown,
+    (value: number) => void
   ];
   const preferredVolume =
-    typeof savedVolume === 'number' && Number.isFinite(savedVolume) &&
-    savedVolume >= 0 && savedVolume <= 1
+    typeof savedVolume === 'number' &&
+    Number.isFinite(savedVolume) &&
+    savedVolume >= 0 &&
+    savedVolume <= 1
       ? savedVolume
       : 1;
 
-  const setVolume = useCallback((value: number) => {
-    if (Number.isFinite(value) && value >= 0 && value <= 1) {
-      setSavedVolume(value);
-    }
-  }, [setSavedVolume]);
+  const setVolume = useCallback(
+    (value: number) => {
+      if (Number.isFinite(value) && value >= 0 && value <= 1) {
+        setSavedVolume(value);
+      }
+    },
+    [setSavedVolume]
+  );
 
   useLayoutEffect(() => {
     activeRequest.current = request;
@@ -80,8 +86,7 @@ export const usePlaybackProperties = (
     ended:
       request !== undefined && report?.request === request && !videoProperties,
     naturalAspectRatio,
-    volume: videoProperties?.volume === undefined
-      ? undefined : preferredVolume,
+    volume: videoProperties?.volume === undefined ? undefined : preferredVolume,
     setVolume,
     onPlaying,
     onEnded

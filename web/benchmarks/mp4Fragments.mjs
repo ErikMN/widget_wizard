@@ -40,7 +40,8 @@ try {
         compositionOffset,
         duration: 3000
       }));
-      generate = (i) => createAvcMediaSegment(samples[i % samples.length], i + 1, 0);
+      generate = (i) =>
+        createAvcMediaSegment(samples[i % samples.length], i + 1, 0);
     }
 
     const run = () => {
@@ -68,7 +69,7 @@ try {
       workload: name,
       fragments: count,
       medianMs: Number(median.toFixed(2)),
-      fragmentsPerSecond: Math.round(count * 1000 / median),
+      fragmentsPerSecond: Math.round((count * 1000) / median),
       checksum: expected
     });
   }

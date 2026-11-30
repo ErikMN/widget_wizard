@@ -7,15 +7,23 @@ import type { RtpPacket } from './rtp';
  */
 export const createRtpMetrics = (now = () => performance.now()) => {
   const receive = createReceiveMetrics(now);
-  const tracks = new Map<'video' | 'audio', { source: number; sequence: number }>();
+  const tracks = new Map<
+    'video' | 'audio',
+    { source: number; sequence: number }
+  >();
   let rtpPackets = 0;
   let sequenceGaps = 0;
 
-  const packet = (track: 'video' | 'audio', value: Pick<RtpPacket, 'ssrc' | 'sequenceNumber'>) => {
+  const packet = (
+    track: 'video' | 'audio',
+    value: Pick<RtpPacket, 'ssrc' | 'sequenceNumber'>
+  ) => {
     const previous = tracks.get(track);
     if (previous) {
-      if (previous.source === value.ssrc &&
-          ((previous.sequence + 1) & 0xffff) !== value.sequenceNumber) {
+      if (
+        previous.source === value.ssrc &&
+        ((previous.sequence + 1) & 0xffff) !== value.sequenceNumber
+      ) {
         sequenceGaps++;
       }
       previous.source = value.ssrc;

@@ -11,7 +11,11 @@ export class H264BitReader {
     private readonly data: Uint8Array,
     private readonly bitLength: number
   ) {
-    if (!Number.isInteger(bitLength) || bitLength < 0 || bitLength > data.length * 8) {
+    if (
+      !Number.isInteger(bitLength) ||
+      bitLength < 0 ||
+      bitLength > data.length * 8
+    ) {
       throw new Error('Invalid H.264 bitstream length');
     }
   }
@@ -21,12 +25,18 @@ export class H264BitReader {
   }
 
   readBits(count: number): number {
-    if (!Number.isInteger(count) || count < 0 || count > 32 || count > this.remaining) {
+    if (
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > 32 ||
+      count > this.remaining
+    ) {
       throw new Error('Truncated or invalid H.264 bit field');
     }
     let value = 0;
     for (let i = 0; i < count; i++) {
-      const bit = (this.data[this.position >> 3] >> (7 - (this.position & 7))) & 1;
+      const bit =
+        (this.data[this.position >> 3] >> (7 - (this.position & 7))) & 1;
       value = value * 2 + bit;
       this.position++;
     }
@@ -60,7 +70,11 @@ export class H264BitReader {
 /* Decode at most the requested number of RBSP bytes. Slice inspection only
  * needs a short prefix; parameter sets need their entire syntax payload.
  */
-const readRbsp = (nal: Uint8Array, limit: number, allowCabacPadding = false) => {
+const readRbsp = (
+  nal: Uint8Array,
+  limit: number,
+  allowCabacPadding = false
+) => {
   const rbsp = new Uint8Array(Math.min(nal.length - 1, limit));
   let size = 0;
   let zeros = 0;
@@ -113,7 +127,10 @@ export const readSeiRbsp = (nal: Uint8Array): Uint8Array => {
 };
 
 /* Parameter sets must fit in the 16-bit lengths used by AVC configuration. */
-export const readParameterSet = (nal: Uint8Array, type: 7 | 8): H264BitReader => {
+export const readParameterSet = (
+  nal: Uint8Array,
+  type: 7 | 8
+): H264BitReader => {
   if (
     nal.length < 2 ||
     nal.length > 65535 ||

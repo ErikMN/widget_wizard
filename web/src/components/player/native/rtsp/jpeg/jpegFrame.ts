@@ -224,7 +224,8 @@ export const createJpegFrameAssembler = (description: SdpPayload) => {
       fragment.height !== first.height ||
       fragment.restartInterval !== first.restartInterval ||
       pending.chunks.length >= MAX_FRAGMENTS ||
-      pending.retainedBytes + fragment.scan.buffer.byteLength > MAX_FRAME_STORAGE
+      pending.retainedBytes + fragment.scan.buffer.byteLength >
+        MAX_FRAME_STORAGE
     ) {
       pending = undefined;
       return undefined;

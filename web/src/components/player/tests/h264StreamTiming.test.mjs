@@ -15,9 +15,15 @@ before(async () => {
   });
   const base = '/src/components/player/native/rtsp';
   ({ parseRtpPacket } = await server.ssrLoadModule(base + '/rtp.ts'));
-  ({ parseH264Format } = await server.ssrLoadModule(base + '/h264/h264Format.ts'));
-  ({ createH264AccessUnitAssembler } = await server.ssrLoadModule(base + '/h264/h264AccessUnit.ts'));
-  ({ createH264TrackTimeline } = await server.ssrLoadModule(base + '/h264/h264TrackTiming.ts'));
+  ({ parseH264Format } = await server.ssrLoadModule(
+    base + '/h264/h264Format.ts'
+  ));
+  ({ createH264AccessUnitAssembler } = await server.ssrLoadModule(
+    base + '/h264/h264AccessUnit.ts'
+  ));
+  ({ createH264TrackTimeline } = await server.ssrLoadModule(
+    base + '/h264/h264TrackTiming.ts'
+  ));
 });
 
 after(async () => {
@@ -29,7 +35,15 @@ after(async () => {
  * The fixture documentation records the generation and extraction steps.
  */
 const variableRate = [
-  [0, ['CRA=', 'Z2QACqzZSWwEQAAAAwBAAAAMg8SJZYA=', 'aOvjyyLA', 'ZYiEADv//uOr+BTRr6HPd6RRN6/0YwqhO/k=']],
+  [
+    0,
+    [
+      'CRA=',
+      'Z2QACqzZSWwEQAAAAwBAAAAMg8SJZYA=',
+      'aOvjyyLA',
+      'ZYiEADv//uOr+BTRr6HPd6RRN6/0YwqhO/k='
+    ]
+  ],
   [14400, ['CTA=', 'QZojbEP//quA']],
   [3600, ['CVA=', 'QZ5BeId/RsE=']],
   [10800, ['CVA=', 'AZ5iakN/TEA=']],
@@ -40,10 +54,17 @@ const variableRate = [
 ];
 
 const hrd = [
-  [0, [
-    'CRA=', 'Z2QACazZSWwEQAAAAwBAAAAMuAgBhoAGGqSzAPiRLLA=', 'aOvssiw=',
-    'BgAFk8gQRleA', 'BgEDAACAgA==', 'ZYiEABr//u6CvgU3X8QPwzzx+tAhXPjk9cR/wQ=='
-  ]],
+  [
+    0,
+    [
+      'CRA=',
+      'Z2QACazZSWwEQAAAAwBAAAAMuAgBhoAGGqSzAPiRLLA=',
+      'aOvssiw=',
+      'BgAFk8gQRleA',
+      'BgEDAACAgA==',
+      'ZYiEABr//u6CvgU3X8QPwzzx+tAhXPjk9cR/wQ=='
+    ]
+  ],
   [10800, ['CTA=', 'BgEDACEAgA==', 'QZojbEGv/trg']],
   [3600, ['CVA=', 'BgEDAEBAgA==', 'QZ5BeINfFdE=']],
   [7200, ['CVA=', 'BgEDAGBAgA==', 'AZ5iakGvFdA=']],
@@ -68,7 +89,10 @@ const packet = (nal, sequence, timestamp, marker) => {
 };
 
 const collect = (fixture, markers) => {
-  const assembler = createH264AccessUnitAssembler(96, parseH264Format('packetization-mode=1'));
+  const assembler = createH264AccessUnitAssembler(
+    96,
+    parseH264Format('packetization-mode=1')
+  );
   const timeline = createH264TrackTimeline();
   const samples = [];
   let sequence = 65530;
@@ -76,7 +100,9 @@ const collect = (fixture, markers) => {
     for (const [index, nal] of nals.entries()) {
       const timestamp = (0xfffff000 + pts) >>> 0;
       const marker = markers && index === nals.length - 1;
-      const units = assembler.push(packet(nalBytes(nal), sequence++, timestamp, marker));
+      const units = assembler.push(
+        packet(nalBytes(nal), sequence++, timestamp, marker)
+      );
       for (const unit of units) {
         samples.push(...timeline.push(unit));
       }
@@ -89,16 +115,26 @@ const collect = (fixture, markers) => {
   }
   samples.push(...timeline.finish(3600));
   assert.equal(samples.length, fixture.length);
-  assert.deepEqual(samples.map((sample) => sample.unit.nalUnits),
-    fixture.map(([, nals]) => nals.map(nalBytes)));
-  assert.deepEqual(samples.map((sample) => sample.presentationTimestamp), fixture.map(([pts]) => pts));
-  assert.deepEqual(samples.map((sample) => sample.startsRun),
-    fixture.map((_, index) => index === 0));
+  assert.deepEqual(
+    samples.map((sample) => sample.unit.nalUnits),
+    fixture.map(([, nals]) => nals.map(nalBytes))
+  );
+  assert.deepEqual(
+    samples.map((sample) => sample.presentationTimestamp),
+    fixture.map(([pts]) => pts)
+  );
+  assert.deepEqual(
+    samples.map((sample) => sample.startsRun),
+    fixture.map((_, index) => index === 0)
+  );
   return samples;
 };
 
 const times = (sample) => [
-  sample.presentationTimestamp, sample.decodeTimestamp, sample.duration, sample.compositionOffset
+  sample.presentationTimestamp,
+  sample.decodeTimestamp,
+  sample.duration,
+  sample.compositionOffset
 ];
 
 test('times real variable-rate B pictures from RTP through the track timeline', () => {
@@ -129,9 +165,10 @@ test('matches ffprobe decode times for real H.264 HRD and picture timing SEI', (
     assert.ok(sps.vui.nalHrd);
     assert.equal(sps.vui.lowDelayHrd, false);
     assert.equal(sps.vui.picStructPresent, true);
-    assert.deepEqual(samples.map((sample) => sample.decodeTimestamp), [
-      -7200, -3600, 0, 3600, 7200, 10800, 14400, 18000
-    ]);
+    assert.deepEqual(
+      samples.map((sample) => sample.decodeTimestamp),
+      [-7200, -3600, 0, 3600, 7200, 10800, 14400, 18000]
+    );
     assert.ok(samples.every((sample) => sample.duration === 3600));
   }
 });

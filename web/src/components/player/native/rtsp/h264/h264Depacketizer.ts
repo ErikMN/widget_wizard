@@ -158,7 +158,11 @@ export const createH264Depacketizer = (
   let discontinuity = true;
   let closed = false;
 
-  const finish = (output: H264NalBatch[], unit: PendingNalBatch, ssrc: number) => {
+  const finish = (
+    output: H264NalBatch[],
+    unit: PendingNalBatch,
+    ssrc: number
+  ) => {
     if (unit.damaged || unit.fragment || !unit.nalUnits.length) {
       discontinuity = true;
       return;
@@ -243,7 +247,10 @@ export const createH264Depacketizer = (
      */
     const lastNal = unit.nalUnits[unit.nalUnits.length - 1];
     const lastType = lastNal ? lastNal[0] & 0x1f : 0;
-    if (!unit.fragment && (packet.marker || lastType === 10 || lastType === 11)) {
+    if (
+      !unit.fragment &&
+      (packet.marker || lastType === 10 || lastType === 11)
+    ) {
       pending = undefined;
       finish(output, unit, packet.ssrc);
     }

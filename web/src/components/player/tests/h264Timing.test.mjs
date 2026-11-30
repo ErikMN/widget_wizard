@@ -11,9 +11,10 @@ before(async () => {
     configFile: false,
     server: { middlewareMode: true }
   });
-  ({ createH264PresentationClock, H264_CLOCK_RATE } = await server.ssrLoadModule(
-    '/src/components/player/native/rtsp/h264/h264Timing.ts'
-  ));
+  ({ createH264PresentationClock, H264_CLOCK_RATE } =
+    await server.ssrLoadModule(
+      '/src/components/player/native/rtsp/h264/h264Timing.ts'
+    ));
 });
 
 after(async () => {
@@ -24,9 +25,10 @@ test('keeps exact RTP presentation times for variable frame intervals', () => {
   assert.equal(H264_CLOCK_RATE, 90000);
   const clock = createH264PresentationClock();
   const times = [123456, 126456, 135456, 139056, 139056];
-  assert.deepEqual(times.map((timestamp) => clock({ ssrc: 1, timestamp })), [
-    0, 3000, 12000, 15600, 15600
-  ]);
+  assert.deepEqual(
+    times.map((timestamp) => clock({ ssrc: 1, timestamp })),
+    [0, 3000, 12000, 15600, 15600]
+  );
 });
 
 test('preserves non-monotonic presentation times in decoding order across wraparound', () => {
@@ -34,9 +36,15 @@ test('preserves non-monotonic presentation times in decoding order across wrapar
   const first = 0xfffff000;
   /* I, P, B, B, P, B: display order differs from decode order. */
   const offsets = [0, 10800, 3600, 7200, 18000, 14400];
-  assert.deepEqual(offsets.map((offset) => clock({
-    ssrc: 1, timestamp: (first + offset) >>> 0
-  })), offsets);
+  assert.deepEqual(
+    offsets.map((offset) =>
+      clock({
+        ssrc: 1,
+        timestamp: (first + offset) >>> 0
+      })
+    ),
+    offsets
+  );
 });
 
 test('permits presentation times before the first received picture', () => {
@@ -81,6 +89,9 @@ test('handles both sides of the half-range limit without clamping', () => {
   assert.equal(forward({ ssrc: 1, timestamp: 0x7fffffff }), 0x7fffffff);
   const backward = createH264PresentationClock();
   assert.equal(backward({ ssrc: 1, timestamp: 0xffffffff }), 0);
-  assert.throws(() => backward({ ssrc: 1, timestamp: 0x7fffffff }), /Ambiguous/);
+  assert.throws(
+    () => backward({ ssrc: 1, timestamp: 0x7fffffff }),
+    /Ambiguous/
+  );
   assert.equal(backward({ ssrc: 1, timestamp: 0x80000000 }), -0x7fffffff);
 });

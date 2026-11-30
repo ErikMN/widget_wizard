@@ -6,10 +6,22 @@
  * Start decoding only at an IDR picture with a known start boundary.
  */
 import type { RtpPacket } from '../rtp';
-import { createH264ParameterSetStore, type H264Configuration } from './h264Configuration';
-import { createH264Depacketizer, MAX_ACCESS_UNIT_BYTES, MAX_NAL_UNITS, type H264NalBatch } from './h264Depacketizer';
+import {
+  createH264ParameterSetStore,
+  type H264Configuration
+} from './h264Configuration';
+import {
+  createH264Depacketizer,
+  MAX_ACCESS_UNIT_BYTES,
+  MAX_NAL_UNITS,
+  type H264NalBatch
+} from './h264Depacketizer';
 import type { H264Format } from './h264Format';
-import { parseH264SliceHeader, startsNewH264Picture, type H264SliceHeader } from './h264SliceHeader';
+import {
+  parseH264SliceHeader,
+  startsNewH264Picture,
+  type H264SliceHeader
+} from './h264SliceHeader';
 
 export interface H264AccessUnit {
   readonly timestamp: number;
@@ -31,7 +43,10 @@ interface PendingPicture {
   hasMacroblockZero: boolean;
 }
 
-const newPicture = (timestamp: number, knownStart: boolean): PendingPicture => ({
+const newPicture = (
+  timestamp: number,
+  knownStart: boolean
+): PendingPicture => ({
   timestamp,
   knownStart,
   nalUnits: [],
@@ -39,20 +54,31 @@ const newPicture = (timestamp: number, knownStart: boolean): PendingPicture => (
   hasMacroblockZero: false
 });
 
-const sameConfiguration = (a: H264Configuration, b: H264Configuration): boolean =>
-  a.sps === b.sps && a.pps === b.pps;
+const sameConfiguration = (
+  a: H264Configuration,
+  b: H264Configuration
+): boolean => a.sps === b.sps && a.pps === b.pps;
 
 /* H.264 clause 7.4.3 and Annex A require the first slice to start
  * at macroblock zero when arbitrary slice order is prohibited.
  * Restrict startup to ordinary progressive, single-plane pictures.
  */
 const startsOrderedIdr = (header: H264SliceHeader): boolean => {
-  const { sps: { info: sps }, pps: { info: pps } } = header.configuration;
-  return header.isIdr && header.firstMbInSlice === 0 &&
-    sps.frameMbsOnly && !sps.separateColourPlane && pps.numSliceGroups === 1 &&
+  const {
+    sps: { info: sps },
+    pps: { info: pps }
+  } = header.configuration;
+  return (
+    header.isIdr &&
+    header.firstMbInSlice === 0 &&
+    sps.frameMbsOnly &&
+    !sps.separateColourPlane &&
+    pps.numSliceGroups === 1 &&
     !pps.redundantPicCntPresent &&
-    (sps.profileIdc === 77 || sps.profileIdc === 100 ||
-      (sps.profileIdc === 66 && (sps.profileCompatibility & 0x40) !== 0));
+    (sps.profileIdc === 77 ||
+      sps.profileIdc === 100 ||
+      (sps.profileIdc === 66 && (sps.profileCompatibility & 0x40) !== 0))
+  );
 };
 
 const appendNal = (picture: PendingPicture, nal: Uint8Array) => {
@@ -71,8 +97,14 @@ const appendNal = (picture: PendingPicture, nal: Uint8Array) => {
  * The last picture remains pending until a following boundary or clean end.
  * No slice data is decoded, so completeness cannot be proved here.
  */
-export const createH264AccessUnitAssembler = (payloadType: number, format: H264Format) => {
-  const depacketizer = createH264Depacketizer(payloadType, format.packetizationMode);
+export const createH264AccessUnitAssembler = (
+  payloadType: number,
+  format: H264Format
+) => {
+  const depacketizer = createH264Depacketizer(
+    payloadType,
+    format.packetizationMode
+  );
   let store = createH264ParameterSetStore(format);
   let source: number | undefined;
   let firstBatch = true;
@@ -112,7 +144,8 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
       return;
     }
     const { configuration, isIdr } = picture.header;
-    const discontinuity = !activeConfiguration ||
+    const discontinuity =
+      !activeConfiguration ||
       !sameConfiguration(activeConfiguration, configuration);
     if (discontinuity && !isIdr) {
       discard();
@@ -165,9 +198,12 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
           } else if (type === 1 || type === 5) {
             const header = parseH264SliceHeader(nal, store.resolve);
             if (!header || header.redundantPicCnt !== 0) {
-              throw new Error('Missing H.264 configuration or unsupported redundant slice');
+              throw new Error(
+                'Missing H.264 configuration or unsupported redundant slice'
+              );
             }
-            let knownStart = pending?.knownStart ??
+            let knownStart =
+              pending?.knownStart ??
               (lastTimestamp !== undefined && lastTimestamp !== timestamp);
             if (pending?.header) {
               if (startsNewH264Picture(pending.header, header)) {
@@ -175,13 +211,19 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
                 knownStart = true;
               } else if (
                 pending.timestamp !== timestamp ||
-                !sameConfiguration(pending.header.configuration, header.configuration)
+                !sameConfiguration(
+                  pending.header.configuration,
+                  header.configuration
+                )
               ) {
                 throw new Error('Inconsistent H.264 picture');
               }
             }
             if (!pending || pending.timestamp !== timestamp) {
-              const initialIdr = initial && lastTimestamp === undefined && startsOrderedIdr(header);
+              const initialIdr =
+                initial &&
+                lastTimestamp === undefined &&
+                startsOrderedIdr(header);
               pending = newPicture(timestamp, knownStart || initialIdr);
             }
             pending.header ??= header;
@@ -199,7 +241,11 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
             }
             reset();
             endOfStream = type === 11 && !interrupted;
-          } else if (type === 12 && pending?.header && pending.timestamp === timestamp) {
+          } else if (
+            type === 12 &&
+            pending?.header &&
+            pending.timestamp === timestamp
+          ) {
             appendNal(pending, nal);
           } else {
             /* Data partitions and extended AVC NAL types are not supported. */
@@ -256,7 +302,9 @@ export const createH264AccessUnitAssembler = (payloadType: number, format: H264F
       if (source !== undefined) {
         finishPicture(output, source);
       }
-      return interrupted || (requireEndOfStream && !endOfStream) ? undefined : output;
+      return interrupted || (requireEndOfStream && !endOfStream)
+        ? undefined
+        : output;
     } finally {
       abort();
     }

@@ -141,7 +141,9 @@ test('builds a stopped snapshot from live image settings without stream paramete
     container: 'mp4',
     timestamp: 'old'
   });
-  const url = new URL(getStoppedSnapshotUrl('camera:8443', true, parameters, 123));
+  const url = new URL(
+    getStoppedSnapshotUrl('camera:8443', true, parameters, 123)
+  );
   assert.equal(url.origin, 'https://camera:8443');
   assert.equal(url.pathname, '/axis-cgi/jpg/image.cgi');
   assert.deepEqual(Object.fromEntries(url.searchParams), {
@@ -153,11 +155,16 @@ test('builds a stopped snapshot from live image settings without stream paramete
     timestamp: '123'
   });
   assert.equal(parameters.audio, '1');
-  assert.equal(getStoppedSnapshotUrl('camera:8080', false, {}, 124),
-    'http://camera:8080/axis-cgi/jpg/image.cgi?audio=0&timestamp=124');
+  assert.equal(
+    getStoppedSnapshotUrl('camera:8080', false, {}, 124),
+    'http://camera:8080/axis-cgi/jpg/image.cgi?audio=0&timestamp=124'
+  );
 });
 
 test('does not request stopped snapshots for recordings or missing hosts', () => {
-  assert.equal(getStoppedSnapshotUrl('camera', true, { recordingid: 'recording' }, 1), undefined);
+  assert.equal(
+    getStoppedSnapshotUrl('camera', true, { recordingid: 'recording' }, 1),
+    undefined
+  );
   assert.equal(getStoppedSnapshotUrl('', true, {}, 1), undefined);
 });

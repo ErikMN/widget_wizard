@@ -152,7 +152,10 @@ test('decodes one image at a time and skips older due images', async (t) => {
   assert.equal(decodes.length, 1);
   await resolveDecode(0);
   assert.equal(decodes.length, 2);
-  assert.deepEqual(new Uint8Array(await decodes[1].blob.arrayBuffer()), bytes(4));
+  assert.deepEqual(
+    new Uint8Array(await decodes[1].blob.arrayBuffer()),
+    bytes(4)
+  );
   await resolveDecode(1);
   t.mock.timers.tick(69);
   assert.equal(decodes.length, 2);
@@ -213,7 +216,10 @@ test('a new source invalidates unfinished images and resets presentation time', 
   await resolveDecode(0);
   assert.equal(drawings.length, 0);
   assert.equal(decodes.length, 2);
-  assert.deepEqual(new Uint8Array(await decodes[1].blob.arrayBuffer()), bytes(2));
+  assert.deepEqual(
+    new Uint8Array(await decodes[1].blob.arrayBuffer()),
+    bytes(2)
+  );
   await resolveDecode(1);
   t.mock.timers.tick(100);
   await resolveDecode(2);
@@ -266,7 +272,10 @@ test('bounds the number and size of images waiting for presentation', async (t) 
   await resolveDecode(0);
   assert.equal(first.drawings.length, 0);
   const second = setupRenderer();
-  second.renderer.push({ ...frame(0), data: new Uint8Array(32 * 1024 * 1024 + 1) });
+  second.renderer.push({
+    ...frame(0),
+    data: new Uint8Array(32 * 1024 * 1024 + 1)
+  });
   assert.match(second.errors[0].message, /queue exceeded/);
   assert.equal(decodes.length, 1);
 });
@@ -353,24 +362,38 @@ const reply = (socket, headers = {}, body = '', status = 200) => {
   if (body) {
     fields['Content-Length'] = encoder.encode(body).length;
   }
-  socket.message(encoder.encode(
-    `RTSP/1.0 ${status} Status\r\n` +
-    Object.entries(fields).map(([name, value]) => `${name}: ${value}\r\n`).join('') +
-    '\r\n' + body
-  ));
+  socket.message(
+    encoder.encode(
+      `RTSP/1.0 ${status} Status\r\n` +
+        Object.entries(fields)
+          .map(([name, value]) => `${name}: ${value}\r\n`)
+          .join('') +
+        '\r\n' +
+        body
+    )
+  );
 };
 const sdp = [
-  'v=0', 'a=control:*',
-  'm=audio 0 RTP/AVP 0', 'a=control:audio',
-  'm=video 0 RTP/AVP 26', 'a=control:video'
+  'v=0',
+  'a=control:*',
+  'm=audio 0 RTP/AVP 0',
+  'a=control:audio',
+  'm=video 0 RTP/AVP 26',
+  'a=control:video'
 ].join('\r\n');
 const start = (streamUrls = urls, autoRetry = false) => {
   globalThis.WebSocket = TestSocket;
   const surface = createCanvas();
   const reports = [];
   const ended = [];
-  const stop = startJpegStream(surface.canvas, streamUrls, 5,
-    (properties) => reports.push(properties), (retry) => ended.push(retry), autoRetry);
+  const stop = startJpegStream(
+    surface.canvas,
+    streamUrls,
+    5,
+    (properties) => reports.push(properties),
+    (retry) => ended.push(retry),
+    autoRetry
+  );
   stops.push(stop);
   return { ...surface, socket: sockets.at(-1), reports, ended, stop };
 };
@@ -381,23 +404,55 @@ const open = async (socket) => {
   reply(socket);
   assert.equal(last(socket).method, 'DESCRIBE');
 };
-const describe = (socket, body = sdp) => reply(socket, {
-  'Content-Type': 'application/sdp', 'Content-Base': base
-}, body);
+const describe = (socket, body = sdp) =>
+  reply(
+    socket,
+    {
+      'Content-Type': 'application/sdp',
+      'Content-Base': base
+    },
+    body
+  );
 const play = async (socket) => {
   await open(socket);
   describe(socket);
   assert.equal(last(socket).method, 'SETUP');
   assert.equal(last(socket).uri, `${base}video`);
-  reply(socket, { Session: 'jpeg;timeout=60', Transport: 'RTP/AVP/TCP;unicast;interleaved=7-4' });
+  reply(socket, {
+    Session: 'jpeg;timeout=60',
+    Transport: 'RTP/AVP/TCP;unicast;interleaved=7-4'
+  });
   assert.equal(last(socket).method, 'PLAY');
   assert.equal(last(socket).headers.get('range'), 'npt=5-');
   reply(socket);
 };
-const interleaved = (channel, data) => bytes(36, channel, data.length >> 8, data.length, ...data);
+const interleaved = (channel, data) =>
+  bytes(36, channel, data.length >> 8, data.length, ...data);
 const jpegPacket = (timestamp, sequence = 1, payloadType = 26) => {
-  const data = bytes(0x80, 0x80 | payloadType, sequence >> 8, sequence,
-    0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 50, 4, 2, 1, 2);
+  const data = bytes(
+    0x80,
+    0x80 | payloadType,
+    sequence >> 8,
+    sequence,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    50,
+    4,
+    2,
+    1,
+    2
+  );
   new DataView(data.buffer).setUint32(4, timestamp);
   return interleaved(7, data);
 };
@@ -419,8 +474,14 @@ test('negotiates only the JPEG track and reports actual drawn dimensions', async
   assert.deepEqual(image.subarray(0, 2), bytes(0xff, 0xd8));
   assert.deepEqual(image.subarray(-4), bytes(1, 2, 0xff, 0xd9));
   await resolveDecode(0);
-  assert.deepEqual(current.reports, [{ el: current.canvas, width: 32, height: 16,
-    readMetrics: current.reports[0].readMetrics }]);
+  assert.deepEqual(current.reports, [
+    {
+      el: current.canvas,
+      width: 32,
+      height: 16,
+      readMetrics: current.reports[0].readMetrics
+    }
+  ]);
   const metrics = current.reports[0].readMetrics();
   assert.ok(metrics.rtpPackets > 0);
   assert.equal(metrics.encoding, 'JPEG');
@@ -497,7 +558,6 @@ test('stops a negotiating or decoding stream without a completion report', async
   assert.equal(second.socket.closeCount, 1);
 });
 
-
 test('recovers a backward clock reset without waiting for the old timestamp', async (t) => {
   useClock(t);
   const { renderer, drawings } = setupRenderer();
@@ -507,7 +567,10 @@ test('recovers a backward clock reset without waiting for the old timestamp', as
   await resolveDecode(0);
   assert.deepEqual(drawings, []);
   assert.equal(decodes.length, 2);
-  assert.deepEqual(new Uint8Array(await decodes[1].blob.arrayBuffer()), bytes(2));
+  assert.deepEqual(
+    new Uint8Array(await decodes[1].blob.arrayBuffer()),
+    bytes(2)
+  );
   await resolveDecode(1);
   renderer.push(frame(9000));
   t.mock.timers.tick(99);

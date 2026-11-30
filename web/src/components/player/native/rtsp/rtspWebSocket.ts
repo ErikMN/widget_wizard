@@ -191,11 +191,14 @@ export const connectRtspWebSocket = async (
       }
     } catch (error) {
       fail(
-        error instanceof Error ? error : new Error('RTSP message handling failed')
+        error instanceof Error
+          ? error
+          : new Error('RTSP message handling failed')
       );
     }
   };
-  const handleError = () => fail(new StreamInterruptedError('RTSP WebSocket error'));
+  const handleError = () =>
+    fail(new StreamInterruptedError('RTSP WebSocket error'));
   const handleClose = (event: CloseEvent) => {
     const message = `RTSP WebSocket closed (${event.code})`;
     /* Protocol, policy and unsupported-data errors are not transient. */

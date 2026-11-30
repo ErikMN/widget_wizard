@@ -10,7 +10,11 @@ import { createH264QuantizationCheck, H264_CLOCK_RATE } from './h264Timing';
 import { createH264HrdClock } from './h264HrdTiming';
 import { h264ReorderLimit } from './h264ReorderLimit';
 import { readH264TimingSei } from './h264Sei';
-import { timedSample, type H264TimedSample, type PendingSample } from './h264TimedSample';
+import {
+  timedSample,
+  type H264TimedSample,
+  type PendingSample
+} from './h264TimedSample';
 import { createH264VariableTimeline } from './h264VariableTiming';
 
 export type { H264TimedSample } from './h264TimedSample';
@@ -36,7 +40,8 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   if (!frameMbsOnly) {
     throw new Error('Unsupported H.264 picture timing');
   }
-  const hrdClock = vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
+  const hrdClock =
+    vui && (vui.nalHrd || vui.vclHrd) ? createH264HrdClock(vui) : undefined;
   const reorderLimit = h264ReorderLimit(sps);
   /* H.264 section 8.2.1.3: POC type 2 has identical output and decode
    * order even when the decoded picture buffer allows reordering.
@@ -51,21 +56,29 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
    * intervals from the RTP clock using bounded lookahead.
    */
   const timing = vui?.timing;
-  let fixedTiming: {
-    numerator: bigint;
-    denominator: bigint;
-    checkError: (error: bigint) => boolean;
-  } | undefined;
+  let fixedTiming:
+    | {
+        numerator: bigint;
+        denominator: bigint;
+        checkError: (error: bigint) => boolean;
+      }
+    | undefined;
   if (!hrdClock && timing?.fixedFrameRate) {
-    const numerator = BigInt(timing.numUnitsInTick) * BigInt(2 * H264_CLOCK_RATE);
+    const numerator =
+      BigInt(timing.numUnitsInTick) * BigInt(2 * H264_CLOCK_RATE);
     const denominator = BigInt(timing.timeScale);
     if (numerator >= denominator && denominator > 0n) {
-      fixedTiming = { numerator, denominator, checkError: createH264QuantizationCheck(denominator) };
+      fixedTiming = {
+        numerator,
+        denominator,
+        checkError: createH264QuantizationCheck(denominator)
+      };
     } else if (reorder !== undefined && reorder > 0) {
       throw new Error('Invalid H.264 frame cadence');
     }
   }
-  const cadence = reorder !== undefined && reorder > 0 ? fixedTiming : undefined;
+  const cadence =
+    reorder !== undefined && reorder > 0 ? fixedTiming : undefined;
   /* Non-reordered playback follows RTP even if the declared cadence
    * disagrees. Use that cadence for the last duration only while the
    * received timestamps remain consistent with it.
@@ -73,12 +86,15 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
   let finalCadence = reorder === 0 ? fixedTiming : undefined;
   let presentationIndex = 0n;
 
-  const variable = !hrdClock && !cadence && reorder !== undefined && reorder > 0
-    ? createH264VariableTimeline(reorder) : undefined;
+  const variable =
+    !hrdClock && !cadence && reorder !== undefined && reorder > 0
+      ? createH264VariableTimeline(reorder)
+      : undefined;
 
   let source: number | undefined;
   let anchor = 0;
-  let pending: (PendingSample & { readonly decodeTimestamp: number }) | undefined;
+  let pending:
+    (PendingSample & { readonly decodeTimestamp: number }) | undefined;
   let decodeIndex = 0n;
   let nextPresentationIndex = 0n;
   const waiting = new Set<bigint>();
@@ -127,8 +143,14 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
 
     if (!cadence) {
       /* A known output order also applies when HRD supplies decode times. */
-      if (reorder === 0 && pending && presentationTimestamp <= pending.presentationTimestamp) {
-        throw new Error('Invalid H.264 sample timing: non-increasing presentation timestamp');
+      if (
+        reorder === 0 &&
+        pending &&
+        presentationTimestamp <= pending.presentationTimestamp
+      ) {
+        throw new Error(
+          'Invalid H.264 sample timing: non-increasing presentation timestamp'
+        );
       }
       /* HRD timing does not override the SPS output order restriction.
        * Retain the largest timestamps up to the reordering limit.
@@ -136,11 +158,15 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
        */
       if (hrdClock && reorder !== undefined && reorder > 0) {
         let index = 0;
-        while (index < hrdPresentation.length && hrdPresentation[index] < presentationTimestamp) {
+        while (
+          index < hrdPresentation.length &&
+          hrdPresentation[index] < presentationTimestamp
+        ) {
           index++;
         }
         if (
-          (hrdPresentationFloor !== undefined && presentationTimestamp < hrdPresentationFloor) ||
+          (hrdPresentationFloor !== undefined &&
+            presentationTimestamp < hrdPresentationFloor) ||
           hrdPresentation.length - index > reorder
         ) {
           throw new Error('H.264 picture exceeds the declared reorder bound');
@@ -153,16 +179,22 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
       /* HRD supplies a decode time; without reordering it equals PTS.
        * In either case the next decode time determines sample duration.
        */
-      const decodeTimestamp = hrdClock ? hrdClock(unit, presentationTimestamp) : presentationTimestamp;
-      const result = pending && timedSample(
-        pending,
-        pending.decodeTimestamp,
-        decodeTimestamp - pending.decodeTimestamp
-      );
+      const decodeTimestamp = hrdClock
+        ? hrdClock(unit, presentationTimestamp)
+        : presentationTimestamp;
+      const result =
+        pending &&
+        timedSample(
+          pending,
+          pending.decodeTimestamp,
+          decodeTimestamp - pending.decodeTimestamp
+        );
       if (finalCadence) {
         const { numerator, denominator, checkError } = finalCadence;
         const relative = BigInt(presentationTimestamp) - BigInt(anchor);
-        if (!checkError(relative * denominator - presentationIndex * numerator)) {
+        if (
+          !checkError(relative * denominator - presentationIndex * numerator)
+        ) {
           finalCadence = undefined;
         }
         presentationIndex++;
@@ -199,7 +231,11 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
     const decodeOffset = decodeIndex - BigInt(reorder);
     const start = floorDivide(decodeOffset * numerator, denominator);
     const end = floorDivide((decodeOffset + 1n) * numerator, denominator);
-    const result = timedSample(sample, Number(BigInt(anchor) + start), Number(end - start));
+    const result = timedSample(
+      sample,
+      Number(BigInt(anchor) + start),
+      Number(end - start)
+    );
     if (result.compositionOffset < 0) {
       throw new Error('H.264 picture exceeds the declared reorder bound');
     }
@@ -256,7 +292,11 @@ export const createH264SampleTimeline = (configuration: H264Configuration) => {
           const { numerator, denominator } = finalCadence;
           /* Quantize one declared frame interval to the nearest RTP tick. */
           const rounded = Number((numerator + denominator / 2n) / denominator);
-          if (Number.isInteger(rounded) && rounded > 0 && rounded <= 0xffffffff) {
+          if (
+            Number.isInteger(rounded) &&
+            rounded > 0 &&
+            rounded <= 0xffffffff
+          ) {
             duration = rounded;
           }
         }

@@ -27,7 +27,8 @@ const round = (value: number | undefined) =>
 const formatDuration = (seconds: number): string => {
   const whole = Math.floor(seconds);
   return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
-    .map(value => String(value).padStart(2, '0')).join(':');
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':');
 };
 
 /* Display only available measurements, preserving a measured zero. */
@@ -40,15 +41,29 @@ export const getStreamStats = (
   metrics: StreamMetrics = {}
 ): StreamStat[] => {
   const stats: StreamStat[] = [];
-  const add = (section: StatSection, name: string, value: string | number | undefined, unit?: string) => {
+  const add = (
+    section: StatSection,
+    name: string,
+    value: string | number | undefined,
+    unit?: string
+  ) => {
     if (typeof value === 'string' || isMeasurement(value)) {
       stats.push({ section, name, value, ...(unit ? { unit } : {}) });
     }
   };
-  const rate = (section: StatSection, name: string, value: number | undefined) => {
+  const rate = (
+    section: StatSection,
+    name: string,
+    value: number | undefined
+  ) => {
     if (isMeasurement(value)) {
       const megabits = value >= 1000000;
-      add(section, name, round(value / (megabits ? 1000000 : 1000)), megabits ? 'Mbit/s' : 'kbit/s');
+      add(
+        section,
+        name,
+        round(value / (megabits ? 1000000 : 1000)),
+        megabits ? 'Mbit/s' : 'kbit/s'
+      );
     }
   };
   const stream = 'Stream information';
@@ -58,8 +73,12 @@ export const getStreamStats = (
 
   add(stream, 'Stream type', streamTypes[format]);
   add(stream, 'Resolution', `${width}x${height}`);
-  add(stream, 'Encoding', metrics.encoding ??
-    (format === 'JPEG' || format === 'MJPEG' ? 'JPEG' : undefined));
+  add(
+    stream,
+    'Encoding',
+    metrics.encoding ??
+      (format === 'JPEG' || format === 'MJPEG' ? 'JPEG' : undefined)
+  );
   add(stream, 'Profile', metrics.videoProfile);
   add(stream, 'Level', metrics.videoLevel);
   add(stream, 'Stream frame rate', round(metrics.frameRate), 'fps');
@@ -68,12 +87,24 @@ export const getStreamStats = (
   add(playback, 'Playback frame rate', round(metrics.playbackFrameRate), 'fps');
   add(playback, 'Total video frames', metrics.totalFrames);
   add(playback, 'Dropped video frames', metrics.droppedFrames);
-  add(playback, 'Dropped video frames %', round(metrics.droppedFramePercent), '%');
+  add(
+    playback,
+    'Dropped video frames %',
+    round(metrics.droppedFramePercent),
+    '%'
+  );
   add(playback, 'Presented JPEG frames', metrics.presentedFrames);
   add(playback, 'Discarded JPEG frames', metrics.discardedFrames);
   add(playback, 'Queued JPEG frames', metrics.queuedFrames);
   add(playback, 'Buffer ahead', round(metrics.bufferAhead), 's');
-  add(playback, 'Startup time', isMeasurement(metrics.startupTime) ? Math.round(metrics.startupTime * 1000) : undefined, 'ms');
+  add(
+    playback,
+    'Startup time',
+    isMeasurement(metrics.startupTime)
+      ? Math.round(metrics.startupTime * 1000)
+      : undefined,
+    'ms'
+  );
   if (isMeasurement(metrics.uptime)) {
     add(playback, 'Uptime', formatDuration(metrics.uptime));
   }
@@ -100,8 +131,21 @@ export const getStreamStats = (
   add(audio, 'Sample rate', metrics.audioSampleRate, 'Hz');
   add(audio, 'Channels', metrics.audioChannels);
   rate(audio, 'Bitrate', metrics.audioBitrate);
-  add(audio, 'Volume', volume === undefined ? undefined : Math.floor(volume * 100), '%');
-  add(audio, 'Muted', metrics.audioMuted === undefined ? undefined : metrics.audioMuted ? 'Yes' : 'No');
+  add(
+    audio,
+    'Volume',
+    volume === undefined ? undefined : Math.floor(volume * 100),
+    '%'
+  );
+  add(
+    audio,
+    'Muted',
+    metrics.audioMuted === undefined
+      ? undefined
+      : metrics.audioMuted
+        ? 'Yes'
+        : 'No'
+  );
 
   return stats;
 };

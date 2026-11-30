@@ -28,14 +28,22 @@ export const timedSample = (
   if (
     !Number.isSafeInteger(decodeTimestamp) ||
     !Number.isSafeInteger(compositionOffset) ||
-    compositionOffset < -0x80000000 || compositionOffset > 0xffffffff ||
+    compositionOffset < -0x80000000 ||
+    compositionOffset > 0xffffffff ||
     !Number.isInteger(duration) ||
-    duration < 1 || duration > 0xffffffff ||
+    duration < 1 ||
+    duration > 0xffffffff ||
     !Number.isSafeInteger(decodeTimestamp + duration) ||
     !Number.isSafeInteger(sample.presentationTimestamp + duration)
   ) {
     throw new Error('Invalid H.264 sample timing');
   }
   const { unit, presentationTimestamp } = sample;
-  return { unit, presentationTimestamp, decodeTimestamp, duration, compositionOffset };
+  return {
+    unit,
+    presentationTimestamp,
+    decodeTimestamp,
+    duration,
+    compositionOffset
+  };
 };

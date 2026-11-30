@@ -38,9 +38,14 @@ export const startJpegStream = (
   let assemble: ReturnType<typeof createJpegFrameAssembler> | undefined;
   let renderer: ReturnType<typeof createJpegCanvasRenderer> | undefined;
   let metrics: ReturnType<typeof createJpegMetrics> | undefined;
-  const readMetrics = () => stopped ? {} : {
-    ...transport.read(), ...metrics?.read(), ...renderer?.readMetrics()
-  };
+  const readMetrics = () =>
+    stopped
+      ? {}
+      : {
+          ...transport.read(),
+          ...metrics?.read(),
+          ...renderer?.readMetrics()
+        };
   let stopSession: (() => void) | undefined;
 
   const stop = () => {
@@ -76,72 +81,77 @@ export const startJpegStream = (
     }
   };
 
-  stopSession = startRtspSession(urls, offset, {
-    selectTracks: (description) => {
-      for (const track of description.tracks) {
-        if (track.media !== 'video') {
-          continue;
-        }
-        const jpeg = track.payloads.find(
-          (entry) => entry.encoding === 'JPEG' && entry.clockRate === 90000
-        );
-        if (jpeg) {
-          payload = jpeg;
-          return [track];
-        }
-      }
-      throw new Error('No supported RTP JPEG video track');
-    },
-    onTracks: () => {
-      if (!payload || !payload.clockRate) {
-        throw new Error('Missing RTP JPEG payload description');
-      }
-      assemble = createJpegFrameAssembler(payload);
-      metrics = createJpegMetrics(payload.clockRate);
-      renderer = createJpegCanvasRenderer(
-        canvas,
-        payload.clockRate,
-        report,
-        fail,
-        live
-      );
-    },
-    onPlay: () => renderer?.start(),
-    onPacket: (_track, kind, data) => {
-      if (stopped || !assemble || !renderer) {
-        return;
-      }
-      transport.addBytes(data.byteLength);
-      if (kind === 'rtp') {
-        const packet = parseRtpPacket(data);
-        if (packet.payloadType !== payload?.payloadType) {
-          return;
-        }
-        transport.packet('video', packet);
-        source = packet.ssrc;
-        const frame = assemble(packet);
-        if (frame) {
-          metrics?.push(frame);
-          renderer.push(frame);
-        }
-      } else {
-        for (const packet of parseRtcpPackets(data)) {
-          if (
-            packet.type === 'bye' &&
-            source !== undefined &&
-            packet.sources.includes(source)
-          ) {
-            /* Finish presenting the received images before reporting the end. */
-            stopSession?.();
-            stopSession = undefined;
-            assemble = undefined;
-            renderer.finish(() => end(live));
-            break;
+  stopSession = startRtspSession(
+    urls,
+    offset,
+    {
+      selectTracks: (description) => {
+        for (const track of description.tracks) {
+          if (track.media !== 'video') {
+            continue;
+          }
+          const jpeg = track.payloads.find(
+            (entry) => entry.encoding === 'JPEG' && entry.clockRate === 90000
+          );
+          if (jpeg) {
+            payload = jpeg;
+            return [track];
           }
         }
-      }
+        throw new Error('No supported RTP JPEG video track');
+      },
+      onTracks: () => {
+        if (!payload || !payload.clockRate) {
+          throw new Error('Missing RTP JPEG payload description');
+        }
+        assemble = createJpegFrameAssembler(payload);
+        metrics = createJpegMetrics(payload.clockRate);
+        renderer = createJpegCanvasRenderer(
+          canvas,
+          payload.clockRate,
+          report,
+          fail,
+          live
+        );
+      },
+      onPlay: () => renderer?.start(),
+      onPacket: (_track, kind, data) => {
+        if (stopped || !assemble || !renderer) {
+          return;
+        }
+        transport.addBytes(data.byteLength);
+        if (kind === 'rtp') {
+          const packet = parseRtpPacket(data);
+          if (packet.payloadType !== payload?.payloadType) {
+            return;
+          }
+          transport.packet('video', packet);
+          source = packet.ssrc;
+          const frame = assemble(packet);
+          if (frame) {
+            metrics?.push(frame);
+            renderer.push(frame);
+          }
+        } else {
+          for (const packet of parseRtcpPackets(data)) {
+            if (
+              packet.type === 'bye' &&
+              source !== undefined &&
+              packet.sources.includes(source)
+            ) {
+              /* Finish presenting the received images before reporting the end. */
+              stopSession?.();
+              stopSession = undefined;
+              assemble = undefined;
+              renderer.finish(() => end(live));
+              break;
+            }
+          }
+        }
+      },
+      onEnded: fail
     },
-    onEnded: fail
-  }, { retryUnavailable: autoRetry });
+    { retryUnavailable: autoRetry }
+  );
   return stop;
 };

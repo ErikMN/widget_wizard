@@ -26,9 +26,18 @@ after(async () => {
 const bytes = (...values) => Uint8Array.of(...values);
 const rtp = (flags = 0, ...body) =>
   bytes(
-    0x80 | flags, 0xe0, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xfe,
-    0x89, 0xab, 0xcd, 0xef,
+    0x80 | flags,
+    0xe0,
+    0xff,
+    0xff,
+    0xff,
+    0xff,
+    0xff,
+    0xfe,
+    0x89,
+    0xab,
+    0xcd,
+    0xef,
     ...body
   );
 const rtcp = (type, flags, body) => {
@@ -42,7 +51,14 @@ const words = (...values) => {
   values.forEach((value, index) => view.setUint32(index * 4, value));
   return data;
 };
-const sender = words(0x89abcdef, 0xf0000000, 0x80000000, 0xfffffffe, 120, 64000);
+const sender = words(
+  0x89abcdef,
+  0xf0000000,
+  0x80000000,
+  0xfffffffe,
+  120,
+  64000
+);
 const receiver = rtcp(201, 0, words(123));
 const bye = rtcp(203, 1, words(0x89abcdef));
 
@@ -66,8 +82,22 @@ test('reads the unsigned RTP header fields and marker', () => {
 
 test('skips contributing sources and extension data before the media payload', () => {
   const data = rtp(
-    0x12, ...words(1, 0xffffffff), 0xbe, 0xde, 0, 2,
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+    0x12,
+    ...words(1, 0xffffffff),
+    0xbe,
+    0xde,
+    0,
+    2,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
   );
   const packet = parseRtpPacket(data);
   assert.deepEqual(packet.csrcs, [1, 0xffffffff]);
@@ -79,7 +109,14 @@ test('skips contributing sources and extension data before the media payload', (
 });
 
 test('accepts an empty extension and the largest contributing source list', () => {
-  const data = rtp(0x1f, ...words(...Array.from({ length: 15 }, (_, i) => i)), 1, 2, 0, 0);
+  const data = rtp(
+    0x1f,
+    ...words(...Array.from({ length: 15 }, (_, i) => i)),
+    1,
+    2,
+    0,
+    0
+  );
   const packet = parseRtpPacket(data);
   assert.equal(packet.csrcs.length, 15);
   assert.deepEqual(packet.extension, { profile: 258, data: bytes() });
@@ -87,7 +124,9 @@ test('accepts an empty extension and the largest contributing source list', () =
 });
 
 test('excludes padding without consuming payload bytes', () => {
-  const packet = parseRtpPacket(rtp(0x30, 0xbe, 0xde, 0, 1, 1, 2, 3, 4, 5, 99, 2));
+  const packet = parseRtpPacket(
+    rtp(0x30, 0xbe, 0xde, 0, 1, 1, 2, 3, 4, 5, 99, 2)
+  );
   assert.deepEqual(packet.payload, bytes(5));
   assert.deepEqual(packet.extension.data, bytes(1, 2, 3, 4));
   assert.equal(parseRtpPacket(rtp(0x20, 1)).payload.length, 0);
@@ -134,7 +173,12 @@ test('rejects truncated contributing sources and extension fields', () => {
 });
 
 test('rejects zero or excessive padding and extensions overlapping padding', () => {
-  for (const data of [rtp(0x20), rtp(0x20, 0), rtp(0x20, 1, 3), rtp(0x21, 0, 0, 0, 1)]) {
+  for (const data of [
+    rtp(0x20),
+    rtp(0x20, 0),
+    rtp(0x20, 1, 3),
+    rtp(0x21, 0, 0, 0, 1)
+  ]) {
     assert.throws(() => parseRtpPacket(data), /RTP padding/);
   }
   assert.throws(
@@ -154,21 +198,47 @@ test('reads sender timing and counters without converting NTP to a wall clock', 
     packetCount: 120,
     octetCount: 64000
   });
-  assert.equal(parseRtcpPackets(rtcp(200, 0, words(1, 0, 0, 0, 0, 0)))[0].ntpSeconds, 0);
+  assert.equal(
+    parseRtcpPackets(rtcp(200, 0, words(1, 0, 0, 0, 0, 0)))[0].ntpSeconds,
+    0
+  );
 });
 
 test('accepts reception report blocks and profile extensions in sender reports', () => {
   const body = bytes(...sender, ...new Uint8Array(24), ...words(123));
-  assert.equal(parseRtcpPackets(rtcp(200, 1, body))[0].rtpTimestamp, 0xfffffffe);
+  assert.equal(
+    parseRtcpPackets(rtcp(200, 1, body))[0].rtpTimestamp,
+    0xfffffffe
+  );
 });
 
 test('separates compound RTCP packets including unknown packet types', () => {
   const unknown = rtcp(210, 3, words(45, 67));
-  const data = bytes(99, ...rtcp(200, 0, sender), ...receiver, ...unknown, ...bye, 99);
+  const data = bytes(
+    99,
+    ...rtcp(200, 0, sender),
+    ...receiver,
+    ...unknown,
+    ...bye,
+    99
+  );
   const packets = parseRtcpPackets(data.subarray(1, -1));
-  assert.deepEqual(packets.map((packet) => packet.type), ['senderReport', 'other', 'other', 'bye']);
-  assert.deepEqual(packets[1], { type: 'other', packetType: 201, count: 0, body: words(123) });
-  assert.deepEqual(packets[2], { type: 'other', packetType: 210, count: 3, body: words(45, 67) });
+  assert.deepEqual(
+    packets.map((packet) => packet.type),
+    ['senderReport', 'other', 'other', 'bye']
+  );
+  assert.deepEqual(packets[1], {
+    type: 'other',
+    packetType: 201,
+    count: 0,
+    body: words(123)
+  });
+  assert.deepEqual(packets[2], {
+    type: 'other',
+    packetType: 210,
+    count: 3,
+    body: words(45, 67)
+  });
   assert.equal(packets[2].body.buffer, data.buffer);
   assert.deepEqual(packets[3].sources, [0x89abcdef]);
 });
@@ -180,14 +250,24 @@ test('reads all goodbye sources and the optional UTF-8 reason', () => {
   assert.deepEqual(parseRtcpPackets(rtcp(203, 2, body)), [
     { type: 'bye', sources: [1, 0xffffffff], reason: 'slut ä' }
   ]);
-  assert.deepEqual(parseRtcpPackets(bye), [{ type: 'bye', sources: [0x89abcdef], reason: undefined }]);
-  assert.deepEqual(parseRtcpPackets(rtcp(203, 0, bytes())), [{ type: 'bye', sources: [], reason: undefined }]);
-  assert.equal(parseRtcpPackets(rtcp(203, 1, bytes(...words(1), 1, 65, 0, 0)))[0].reason, 'A');
+  assert.deepEqual(parseRtcpPackets(bye), [
+    { type: 'bye', sources: [0x89abcdef], reason: undefined }
+  ]);
+  assert.deepEqual(parseRtcpPackets(rtcp(203, 0, bytes())), [
+    { type: 'bye', sources: [], reason: undefined }
+  ]);
+  assert.equal(
+    parseRtcpPackets(rtcp(203, 1, bytes(...words(1), 1, 65, 0, 0)))[0].reason,
+    'A'
+  );
 });
 
 test('removes RTCP padding on the last packet only', () => {
   const padded = rtcp(203, 0x21, bytes(...words(1), 9, 9, 9, 4));
-  assert.deepEqual(parseRtcpPackets(bytes(...receiver, ...padded))[1].sources, [1]);
+  assert.deepEqual(
+    parseRtcpPackets(bytes(...receiver, ...padded))[1].sources,
+    [1]
+  );
   assert.throws(
     () => parseRtcpPackets(bytes(...padded, ...receiver)),
     /RTCP padding/
@@ -213,7 +293,8 @@ test('rejects invalid RTCP versions, lengths and trailing partial packets', () =
 test('rejects invalid RTCP padding counts', () => {
   for (const count of [0, 1, 12]) {
     assert.throws(
-      () => parseRtcpPackets(rtcp(201, 0x20, bytes(...words(1), 0, 0, 0, count))),
+      () =>
+        parseRtcpPackets(rtcp(201, 0x20, bytes(...words(1), 0, 0, 0, count))),
       /RTCP padding/
     );
   }
@@ -240,7 +321,11 @@ test('rejects truncated sender or receiver report blocks and goodbye sources', (
 });
 
 test('rejects truncated or incorrectly padded goodbye reasons', () => {
-  for (const tail of [bytes(4, 65, 66, 67), bytes(1, 65, 0, 1), bytes(1, 65, 0, 0, 0, 0, 0, 0)]) {
+  for (const tail of [
+    bytes(4, 65, 66, 67),
+    bytes(1, 65, 0, 1),
+    bytes(1, 65, 0, 0, 0, 0, 0, 0)
+  ]) {
     assert.throws(
       () => parseRtcpPackets(rtcp(203, 1, bytes(...words(1), ...tail))),
       /goodbye reason/

@@ -11,18 +11,26 @@ import { u32 } from './mp4Boxes';
 import { createSampleFragment } from './mp4SampleFragment';
 
 export const createAvcMediaSegment = (
-  sample: H264TimedSample, sequence: number, origin: number
+  sample: H264TimedSample,
+  sequence: number,
+  origin: number
 ) => {
-  if (!Number.isSafeInteger(origin) || !Number.isSafeInteger(sample.decodeTimestamp) ||
-      !Number.isSafeInteger(sample.presentationTimestamp) ||
-      !Number.isSafeInteger(sample.decodeTimestamp + sample.duration) ||
-      !Number.isSafeInteger(sample.presentationTimestamp + sample.duration) ||
-      !Number.isInteger(sample.duration) || sample.duration < 1 ||
-      sample.compositionOffset !== sample.presentationTimestamp - sample.decodeTimestamp) {
+  if (
+    !Number.isSafeInteger(origin) ||
+    !Number.isSafeInteger(sample.decodeTimestamp) ||
+    !Number.isSafeInteger(sample.presentationTimestamp) ||
+    !Number.isSafeInteger(sample.decodeTimestamp + sample.duration) ||
+    !Number.isSafeInteger(sample.presentationTimestamp + sample.duration) ||
+    !Number.isInteger(sample.duration) ||
+    sample.duration < 1 ||
+    sample.compositionOffset !==
+      sample.presentationTimestamp - sample.decodeTimestamp
+  ) {
     throw new Error('Invalid MP4 AVC sample timing');
   }
   const decodeTime = BigInt(sample.decodeTimestamp) - BigInt(origin);
-  const presentationTime = BigInt(sample.presentationTimestamp) - BigInt(origin);
+  const presentationTime =
+    BigInt(sample.presentationTimestamp) - BigInt(origin);
   if (decodeTime < 0n || presentationTime < 0n) {
     throw new Error('MP4 sample precedes the media origin');
   }
@@ -51,6 +59,13 @@ export const createAvcMediaSegment = (
   }
   /* sample_depends_on and sample_is_non_sync_sample. */
   const flags = sample.unit.isIdr ? 0x02000000 : 0x01010000;
-  return createSampleFragment(AVC_TRACK_ID, sequence, decodeTime,
-    sample.duration, flags, parts, sample.compositionOffset);
+  return createSampleFragment(
+    AVC_TRACK_ID,
+    sequence,
+    decodeTime,
+    sample.duration,
+    flags,
+    parts,
+    sample.compositionOffset
+  );
 };

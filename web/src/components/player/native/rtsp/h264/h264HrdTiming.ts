@@ -58,9 +58,11 @@ export const createH264HrdClock = (vui: H264Vui) => {
       /* A buffering period takes effect after its own picture. */
       const base = previous.bufferingPeriod ? 0n : previous.removalDelay;
       const ticks = (removalDelay - base + modulus) % modulus;
-      const ptsDelta = BigInt(presentationTimestamp) - BigInt(previous.presentationTimestamp);
+      const ptsDelta =
+        BigInt(presentationTimestamp) - BigInt(previous.presentationTimestamp);
       const outputDelta = outputDelay - previous.outputDelay;
-      const intervalError = ptsDelta * denominator - (ticks + outputDelta) * numerator;
+      const intervalError =
+        ptsDelta * denominator - (ticks + outputDelta) * numerator;
       /* Checking only adjacent intervals allows cumulative clock drift. */
       clockError += intervalError;
       if (ticks === 0n || !checkError(clockError)) {

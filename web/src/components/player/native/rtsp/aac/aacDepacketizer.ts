@@ -25,7 +25,11 @@ const readPayload = (payload: Uint8Array) => {
   if (payload.length < 5) {
     throw new Error('Truncated AAC RTP payload');
   }
-  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  const view = new DataView(
+    payload.buffer,
+    payload.byteOffset,
+    payload.byteLength
+  );
   const bits = view.getUint16(0);
   const start = 2 + bits / 8;
   if (bits === 0 || bits % 16 !== 0 || start >= payload.length) {
@@ -88,7 +92,9 @@ export const createAacDepacketizer = (format: AacFormat) => {
     if (lastSequence === sequenceNumber) {
       return [];
     }
-    const gap = lastSequence !== undefined && sequenceNumber !== ((lastSequence + 1) & 0xffff);
+    const gap =
+      lastSequence !== undefined &&
+      sequenceNumber !== ((lastSequence + 1) & 0xffff);
     lastSequence = sequenceNumber;
     if (blockedTimestamp !== timestamp) {
       blockedTimestamp = undefined;
@@ -116,7 +122,10 @@ export const createAacDepacketizer = (format: AacFormat) => {
     try {
       const { sizes, data } = readPayload(packet.payload);
       if (fragment || (sizes.length === 1 && data.length < sizes[0])) {
-        if (sizes.length !== 1 || (fragment && fragment.data.length !== sizes[0])) {
+        if (
+          sizes.length !== 1 ||
+          (fragment && fragment.data.length !== sizes[0])
+        ) {
           throw new Error('Inconsistent AAC fragment size');
         }
         fragment ??= { timestamp, data: new Uint8Array(sizes[0]), written: 0 };
@@ -132,7 +141,15 @@ export const createAacDepacketizer = (format: AacFormat) => {
         if (!complete) {
           return [];
         }
-        const output = [{ timestamp, ssrc, data: fragment.data, duration: format.frameDuration, discontinuity }];
+        const output = [
+          {
+            timestamp,
+            ssrc,
+            data: fragment.data,
+            duration: format.frameDuration,
+            discontinuity
+          }
+        ];
         fragment = undefined;
         nextTimestamp = (timestamp + format.frameDuration) >>> 0;
         discontinuity = false;
@@ -146,8 +163,11 @@ export const createAacDepacketizer = (format: AacFormat) => {
       for (const size of sizes) {
         const pts = (timestamp + output.length * format.frameDuration) >>> 0;
         output.push({
-          timestamp: pts, ssrc, data: new Uint8Array(data.subarray(offset, offset + size)),
-          duration: format.frameDuration, discontinuity
+          timestamp: pts,
+          ssrc,
+          data: new Uint8Array(data.subarray(offset, offset + size)),
+          duration: format.frameDuration,
+          discontinuity
         });
         offset += size;
         discontinuity = false;
@@ -167,7 +187,10 @@ export const createAacDepacketizer = (format: AacFormat) => {
 
   /* No incomplete AAC fragment is ever emitted at completion. */
   const finish = (): boolean => {
-    const complete = !closed && !fragment && blockedTimestamp === undefined &&
+    const complete =
+      !closed &&
+      !fragment &&
+      blockedTimestamp === undefined &&
       (source === undefined || !discontinuity);
     abort();
     return complete;

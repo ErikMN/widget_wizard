@@ -25,14 +25,22 @@ const sampleParts = [Uint8Array.of(0x21, 0x10, 0x56)];
 test('preserves the AAC fragment without a composition offset', () => {
   const expected = Buffer.from(
     '000000646d6f6f66' +
-    '000000106d6668640000000000000011' +
-    '0000004c74726166' +
-    '00000010746668640002000000000002' +
-    '0000001474666474010000000000000100000001' +
-    '000000207472756e00000701000000010000006c000004000000000302000000' +
-    '0000000b6d646174211056', 'hex'
+      '000000106d6668640000000000000011' +
+      '0000004c74726166' +
+      '00000010746668640002000000000002' +
+      '0000001474666474010000000000000100000001' +
+      '000000207472756e00000701000000010000006c000004000000000302000000' +
+      '0000000b6d646174211056',
+    'hex'
   );
-  const fragment = createSampleFragment(2, 17, 0x100000001n, 1024, 0x02000000, sampleParts);
+  const fragment = createSampleFragment(
+    2,
+    17,
+    0x100000001n,
+    1024,
+    0x02000000,
+    sampleParts
+  );
   assert.deepEqual(Buffer.from(fragment), expected);
 });
 
@@ -44,24 +52,40 @@ test('preserves AVC fragments with zero, positive and negative composition offse
   ]) {
     const expected = Buffer.from(
       '000000686d6f6f66' +
-      '000000106d6668640000000000000011' +
-      '0000005074726166' +
-      '00000010746668640002000000000001' +
-      '0000001474666474010000000000000100000001' +
-      '000000247472756e' + fields +
-      '000000010000007000000bb80000000301010000' + encodedOffset +
-      '0000000b6d646174211056', 'hex'
+        '000000106d6668640000000000000011' +
+        '0000005074726166' +
+        '00000010746668640002000000000001' +
+        '0000001474666474010000000000000100000001' +
+        '000000247472756e' +
+        fields +
+        '000000010000007000000bb80000000301010000' +
+        encodedOffset +
+        '0000000b6d646174211056',
+      'hex'
     );
-    const fragment = createSampleFragment(1, 17, 0x100000001n, 3000, 0x01010000, sampleParts, offset);
+    const fragment = createSampleFragment(
+      1,
+      17,
+      0x100000001n,
+      3000,
+      0x01010000,
+      sampleParts,
+      offset
+    );
     assert.deepEqual(Buffer.from(fragment), expected);
   }
 });
 
 test('rejects out-of-range fragment fields', () => {
   for (const [index, value] of [
-    [0, -1], [1, 0x100000000], [2, -1n], [2, 1n << 64n],
-    [3, -1], [4, 0x100000000],
-    [6, -0x80000001], [6, 0x100000000]
+    [0, -1],
+    [1, 0x100000000],
+    [2, -1n],
+    [2, 1n << 64n],
+    [3, -1],
+    [4, 0x100000000],
+    [6, -0x80000001],
+    [6, 0x100000000]
   ]) {
     const args = [1, 17, 0n, 3000, 0x02000000, sampleParts, 0];
     args[index] = value;
@@ -76,7 +100,14 @@ test('copies only the specified sample views and owns the final fragment', () =>
     first.subarray(1, 3),
     second.subarray(1, 2)
   ]);
-  const expected = createSampleFragment(2, 17, 0x100000001n, 1024, 0x02000000, sampleParts);
+  const expected = createSampleFragment(
+    2,
+    17,
+    0x100000001n,
+    1024,
+    0x02000000,
+    sampleParts
+  );
   assert.deepEqual(fragment, expected);
   first.fill(0);
   second.fill(0);

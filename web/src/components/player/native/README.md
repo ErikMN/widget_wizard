@@ -6,14 +6,14 @@ The browser decodes the video and audio; JavaScript does not transcode media.
 
 ## Playback paths
 
-| Format | Transport | Browser element |
-| --- | --- | --- |
-| `MP4_H264` | HTTP MP4 | Video |
-| `MP4_AV1` | HTTP MP4 | Video |
-| `RTP_H264` | RTSP over WebSocket | Video |
-| `RTP_JPEG` | RTSP over WebSocket | Canvas |
-| `MJPEG` | HTTP MJPEG | Image |
-| `JPEG` | HTTP still image | Image |
+| Format     | Transport           | Browser element |
+| ---------- | ------------------- | --------------- |
+| `MP4_H264` | HTTP MP4            | Video           |
+| `MP4_AV1`  | HTTP MP4            | Video           |
+| `RTP_H264` | RTSP over WebSocket | Video           |
+| `RTP_JPEG` | RTSP over WebSocket | Canvas          |
+| `MJPEG`    | HTTP MJPEG          | Image           |
+| `JPEG`     | HTTP still image    | Image           |
 
 The HTTP path consumes media already packaged by the device.
 The RTSP path handles negotiation, depacketization and timing before
@@ -24,14 +24,14 @@ The five original identifiers remain compatible with saved settings;
 
 ## Code map
 
-| Component | Responsibility |
-| --- | --- |
-| `VideoPlayer` | Authorization, fullscreen and overlay geometry |
-| `CustomPlayer` | Settings, playback intent and controls |
-| `PlaybackArea.tsx` | Select the transport adapter and forward its media element |
-| HTTP and RTP adapters | Own one playback request, its connection and cleanup |
-| `rtsp/` | RTSP session control, RTP parsing and codec-specific processing |
-| `mp4/` | Fragment generation and bounded MediaSource buffering |
+| Component             | Responsibility                                                  |
+| --------------------- | --------------------------------------------------------------- |
+| `VideoPlayer`         | Authorization, fullscreen and overlay geometry                  |
+| `CustomPlayer`        | Settings, playback intent and controls                          |
+| `PlaybackArea.tsx`    | Select the transport adapter and forward its media element      |
+| HTTP and RTP adapters | Own one playback request, its connection and cleanup            |
+| `rtsp/`               | RTSP session control, RTP parsing and codec-specific processing |
+| `mp4/`                | Fragment generation and bounded MediaSource buffering           |
 
 Read the protocol details when changing those modules:
 
@@ -290,13 +290,13 @@ Repeat startup measurements and run sustained playback with the
 same settings in each implementation. Record device firmware, browser
 version, resolution, frame rate, audio settings and test duration.
 
-| Measurement | Method |
-| --- | --- |
-| Startup | Time from Play to first displayed picture |
-| Latency | Compare a visible clock in the camera scene and displayed video |
-| Playback | Video element `getVideoPlaybackQuality()` frame counters |
-| CPU and memory | Browser process or task manager, sampled during playback and after Stop |
-| Stability | Repeated refreshes and sustained playback, noting stalls, errors and drift |
+| Measurement    | Method                                                                     |
+| -------------- | -------------------------------------------------------------------------- |
+| Startup        | Time from Play to first displayed picture                                  |
+| Latency        | Compare a visible clock in the camera scene and displayed video            |
+| Playback       | Video element `getVideoPlaybackQuality()` frame counters                   |
+| CPU and memory | Browser process or task manager, sampled during playback and after Stop    |
+| Stability      | Repeated refreshes and sustained playback, noting stalls, errors and drift |
 
 Compare the measurements under matching conditions, not just the
 stream statistics displayed by the player. The panel reports media timing, client delivery rates and browser

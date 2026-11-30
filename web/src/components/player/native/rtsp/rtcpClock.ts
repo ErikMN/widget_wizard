@@ -30,11 +30,16 @@ const readAnchor = (anchor: RtpClockAnchor) => {
   if (!Number.isSafeInteger(clockRate) || clockRate <= 0) {
     throw new Error('Invalid RTP clock rate');
   }
-  const ntp = unsignedWord(report.ntpSeconds) * NTP_SCALE + unsignedWord(report.ntpFraction);
+  const ntp =
+    unsignedWord(report.ntpSeconds) * NTP_SCALE +
+    unsignedWord(report.ntpFraction);
   if (ntp === 0n) {
     throw new Error('RTCP sender report has no NTP timestamp');
   }
-  const rtpDelta = BigInt.asIntN(32, unsignedWord(timestamp) - unsignedWord(report.rtpTimestamp));
+  const rtpDelta = BigInt.asIntN(
+    32,
+    unsignedWord(timestamp) - unsignedWord(report.rtpTimestamp)
+  );
   if (rtpDelta === -0x80000000n) {
     throw new Error('Ambiguous RTP clock difference');
   }
@@ -48,7 +53,10 @@ const readAnchor = (anchor: RtpClockAnchor) => {
  * negative; the caller chooses a common nonnegative MP4 media origin.
  * This establishes the initial offset, not ongoing clock drift correction.
  */
-export const rtcpClockOffset = (reference: RtpClockAnchor, target: RtpClockAnchor): bigint => {
+export const rtcpClockOffset = (
+  reference: RtpClockAnchor,
+  target: RtpClockAnchor
+): bigint => {
   const first = readAnchor(reference);
   const second = readAnchor(target);
   const ntpDelta = BigInt.asIntN(64, second.ntp - first.ntp);
@@ -61,9 +69,10 @@ export const rtcpClockOffset = (reference: RtpClockAnchor, target: RtpClockAncho
    * exact until rounding to the nearest target tick, away from zero on ties.
    */
   const denominator = NTP_SCALE * first.rate;
-  const numerator = ntpDelta * first.rate * second.rate
-    + second.rtpDelta * denominator
-    - first.rtpDelta * NTP_SCALE * second.rate;
+  const numerator =
+    ntpDelta * first.rate * second.rate +
+    second.rtpDelta * denominator -
+    first.rtpDelta * NTP_SCALE * second.rate;
   const half = denominator / 2n;
   return numerator < 0n
     ? -((-numerator + half) / denominator)

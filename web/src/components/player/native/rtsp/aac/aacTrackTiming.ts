@@ -20,7 +20,9 @@ export interface AacTrackSample {
  * reset occurred. A seek or source change requires a new timeline.
  * Synchronization and the common media origin belong to the caller.
  */
-export const createAacTrackTimeline = (format: Pick<AacFormat, 'frameDuration'>) => {
+export const createAacTrackTimeline = (
+  format: Pick<AacFormat, 'frameDuration'>
+) => {
   const duration = format.frameDuration;
   if (duration !== 960 && duration !== 1024) {
     throw new Error('Invalid AAC frame duration');
@@ -41,8 +43,14 @@ export const createAacTrackTimeline = (format: Pick<AacFormat, 'frameDuration'>)
     }
     try {
       const { ssrc, timestamp } = unit;
-      if (!Number.isInteger(ssrc) || ssrc < 0 || ssrc > 0xffffffff ||
-          !Number.isInteger(timestamp) || timestamp < 0 || timestamp > 0xffffffff) {
+      if (
+        !Number.isInteger(ssrc) ||
+        ssrc < 0 ||
+        ssrc > 0xffffffff ||
+        !Number.isInteger(timestamp) ||
+        timestamp < 0 ||
+        timestamp > 0xffffffff
+      ) {
         throw new Error('Invalid AAC RTP clock value');
       }
       if (source !== undefined && source !== ssrc) {
@@ -52,7 +60,8 @@ export const createAacTrackTimeline = (format: Pick<AacFormat, 'frameDuration'>)
         throw new Error('Inconsistent AAC frame duration');
       }
 
-      const gap = nextTimestamp === undefined ? 0 : (timestamp - nextTimestamp) >>> 0;
+      const gap =
+        nextTimestamp === undefined ? 0 : (timestamp - nextTimestamp) >>> 0;
       if (gap >= 0x80000000) {
         throw new Error('Overlapping or ambiguous AAC RTP timestamp');
       }

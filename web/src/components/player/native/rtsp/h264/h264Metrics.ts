@@ -15,8 +15,13 @@ export interface H264Metrics {
 
 /* Report the profile signalled by the active SPS, not the requested profile. */
 const profiles: Record<number, string> = {
-  66: 'Baseline', 77: 'Main', 88: 'Extended', 100: 'High',
-  110: 'High 10', 122: 'High 4:2:2', 244: 'High 4:4:4 Predictive'
+  66: 'Baseline',
+  77: 'Main',
+  88: 'Extended',
+  100: 'High',
+  110: 'High 10',
+  122: 'High 4:2:2',
+  244: 'High 4:4:4 Predictive'
 };
 
 /* Retain counters only. Do not mix measurements across decoding runs. */
@@ -34,8 +39,10 @@ export const createH264Metrics = () => {
       pictures = 0;
       const { codec, profileIdc, profileCompatibility, levelIdc } =
         sample.unit.configuration.sps.info;
-      const level1b = levelIdc === 9 ||
-        (levelIdc === 11 && [66, 77, 88].includes(profileIdc) &&
+      const level1b =
+        levelIdc === 9 ||
+        (levelIdc === 11 &&
+          [66, 77, 88].includes(profileIdc) &&
           (profileCompatibility & 0x10) !== 0);
       metrics = {
         encoding: `H.264 (${codec})`,
@@ -52,7 +59,11 @@ export const createH264Metrics = () => {
     pictures++;
     if (ticks >= H264_CLOCK_RATE) {
       const seconds = ticks / H264_CLOCK_RATE;
-      metrics = { ...metrics, frameRate: pictures / seconds, bitrate: bytes * 8 / seconds };
+      metrics = {
+        ...metrics,
+        frameRate: pictures / seconds,
+        bitrate: (bytes * 8) / seconds
+      };
       ticks = 0;
       bytes = 0;
       pictures = 0;

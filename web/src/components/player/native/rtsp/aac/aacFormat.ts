@@ -8,8 +8,8 @@
 import type { SdpPayload } from '../sdp';
 
 const SAMPLE_RATES = [
-  96000, 88200, 64000, 48000, 44100, 32000, 24000,
-  22050, 16000, 12000, 11025, 8000, 7350
+  96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025,
+  8000, 7350
 ];
 
 export interface AacFormat {
@@ -56,7 +56,8 @@ const readConfiguration = (value: string | undefined) => {
     }
     let result = 0;
     for (let i = 0; i < count; i++, position++) {
-      result = result * 2 + ((bytes[position >> 3] >> (7 - (position & 7))) & 1);
+      result =
+        result * 2 + ((bytes[position >> 3] >> (7 - (position & 7))) & 1);
     }
     return result;
   };
@@ -66,7 +67,8 @@ const readConfiguration = (value: string | undefined) => {
     throw new Error('Unsupported AAC audio object type');
   }
   const frequencyIndex = read(4);
-  const sampleRate = frequencyIndex === 15 ? read(24) : SAMPLE_RATES[frequencyIndex];
+  const sampleRate =
+    frequencyIndex === 15 ? read(24) : SAMPLE_RATES[frequencyIndex];
   const channels = read(4);
   if (!sampleRate || (channels !== 1 && channels !== 2)) {
     throw new Error('Unsupported AAC sample rate or channel configuration');
@@ -91,7 +93,10 @@ const readConfiguration = (value: string | undefined) => {
     throw new Error('Invalid or unsupported AAC configuration extension');
   }
   return {
-    audioSpecificConfig: bytes, sampleRate, channels, frameDuration,
+    audioSpecificConfig: bytes,
+    sampleRate,
+    channels,
+    frameDuration,
     codec: `mp4a.40.${objectType}`
   };
 };
@@ -117,19 +122,31 @@ export const parseAacFormat = (
   };
   const profile = number('profile-level-id');
   const streamType = number('streamtype');
-  if (parameters.get('mode')?.toLowerCase() !== 'aac-hbr' ||
-      (streamType !== 5 && !(streamType === undefined && options?.allowMissingStreamType)) ||
-      profile === undefined || profile > 255 ||
-      number('sizelength') !== 13 || number('indexlength') !== 3 ||
-      number('indexdeltalength') !== 3) {
+  if (
+    parameters.get('mode')?.toLowerCase() !== 'aac-hbr' ||
+    (streamType !== 5 &&
+      !(streamType === undefined && options?.allowMissingStreamType)) ||
+    profile === undefined ||
+    profile > 255 ||
+    number('sizelength') !== 13 ||
+    number('indexlength') !== 3 ||
+    number('indexdeltalength') !== 3
+  ) {
     throw new Error('Unsupported AAC RTP format');
   }
-  if (parameters.has('constantsize') || parameters.has('streamstateindication')) {
+  if (
+    parameters.has('constantsize') ||
+    parameters.has('streamstateindication')
+  ) {
     throw new Error('Invalid AAC RTP format parameter');
   }
   for (const name of [
-    'ctsdeltalength', 'dtsdeltalength', 'randomaccessindication',
-    'auxiliarydatasizelength', 'maxdisplacement', 'de-interleavebuffersize'
+    'ctsdeltalength',
+    'dtsdeltalength',
+    'randomaccessindication',
+    'auxiliarydatasizelength',
+    'maxdisplacement',
+    'de-interleavebuffersize'
   ]) {
     if ((number(name) ?? 0) !== 0) {
       throw new Error('Unsupported AAC RTP format parameter: ' + name);
@@ -141,9 +158,11 @@ export const parseAacFormat = (
   }
   const configuration = readConfiguration(parameters.get('config'));
   const duration = number('constantduration');
-  if (payload.clockRate !== configuration.sampleRate ||
-      payload.channels !== configuration.channels ||
-      (duration !== undefined && duration !== configuration.frameDuration)) {
+  if (
+    payload.clockRate !== configuration.sampleRate ||
+    payload.channels !== configuration.channels ||
+    (duration !== undefined && duration !== configuration.frameDuration)
+  ) {
     throw new Error('Inconsistent AAC RTP configuration');
   }
   const bitrate = number('bitrate');

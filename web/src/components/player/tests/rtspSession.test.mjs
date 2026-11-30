@@ -91,14 +91,19 @@ const start = (overrides = {}, offset = 0, retryUnavailable = false) => {
   const reports = [];
   const packets = [];
   const errors = [];
-  const stop = startRtspSession(urls, offset, {
-    selectTracks: (description) => description.tracks,
-    onTracks: (tracks) => reports.push({ tracks }),
-    onPlay: (range, rtpInfo) => reports.push({ range, rtpInfo }),
-    onPacket: (track, kind, data) => packets.push({ track, kind, data }),
-    onEnded: (error) => errors.push(error),
-    ...overrides
-  }, { retryUnavailable });
+  const stop = startRtspSession(
+    urls,
+    offset,
+    {
+      selectTracks: (description) => description.tracks,
+      onTracks: (tracks) => reports.push({ tracks }),
+      onPlay: (range, rtpInfo) => reports.push({ range, rtpInfo }),
+      onPacket: (track, kind, data) => packets.push({ track, kind, data }),
+      onEnded: (error) => errors.push(error),
+      ...overrides
+    },
+    { retryUnavailable }
+  );
   stops.push(stop);
   return { socket: sockets.at(-1), reports, packets, errors, stop };
 };
@@ -120,7 +125,9 @@ const response = (cseq, headers = {}, body = '', status = 200) => {
   );
 };
 const reply = (socket, headers = {}, body = '', status = 200) =>
-  socket.message(response(last(socket).headers.get('cseq'), headers, body, status));
+  socket.message(
+    response(last(socket).headers.get('cseq'), headers, body, status)
+  );
 const video = [
   'm=video 0 RTP/AVP 96',
   'a=control:video',
@@ -197,7 +204,9 @@ test('negotiates video and audio with sequential commands and returned channels'
   assert.deepEqual(current.reports[1], { range, rtpInfo });
   assert.deepEqual(
     current.packets.map(({ track, kind, data }) => [
-      track.description.media, kind, data[0]
+      track.description.media,
+      kind,
+      data[0]
     ]),
     [
       ['video', 'rtp', 1],
@@ -583,7 +592,10 @@ test('retries acknowledged 503 commands with new CSeq and unchanged parameters w
   assert.equal(last(socket).method, 'DESCRIBE');
   assert.equal(last(socket).uri, original.uri);
   assert.equal(last(socket).headers.get('accept'), 'application/sdp');
-  assert.equal(Number(last(socket).headers.get('cseq')), Number(original.headers.get('cseq')) + 1);
+  assert.equal(
+    Number(last(socket).headers.get('cseq')),
+    Number(original.headers.get('cseq')) + 1
+  );
   describe(socket);
   const firstSetup = last(socket);
   reply(socket, { 'Retry-After': '1' }, '', 503);
@@ -592,7 +604,10 @@ test('retries acknowledged 503 commands with new CSeq and unchanged parameters w
   t.mock.timers.tick(1);
   assert.equal(last(socket).method, 'SETUP');
   assert.equal(last(socket).uri, firstSetup.uri);
-  assert.equal(last(socket).headers.get('transport'), firstSetup.headers.get('transport'));
+  assert.equal(
+    last(socket).headers.get('transport'),
+    firstSetup.headers.get('transport')
+  );
   setup(socket);
   assert.equal(last(socket).headers.get('range'), 'npt=7-');
   reply(socket, {}, '', 503);
@@ -608,7 +623,11 @@ test('retries acknowledged 503 commands with new CSeq and unchanged parameters w
 });
 
 test('does not retry without opt-in or on unrelated response errors', async () => {
-  for (const [enabled, status] of [[false, 503], [true, 401], [true, 454]]) {
+  for (const [enabled, status] of [
+    [false, 503],
+    [true, 401],
+    [true, 454]
+  ]) {
     const current = start({}, 0, enabled);
     await open(current.socket);
     reply(current.socket, {}, '', status);
@@ -679,7 +698,10 @@ test('retries a keepalive without interrupting media delivery', async (t) => {
   t.mock.timers.tick(100);
   assert.equal(last(socket).method, 'OPTIONS');
   assert.equal(last(socket).headers.get('session'), 'session');
-  assert.equal(Number(last(socket).headers.get('cseq')), Number(previous.headers.get('cseq')) + 1);
+  assert.equal(
+    Number(last(socket).headers.get('cseq')),
+    Number(previous.headers.get('cseq')) + 1
+  );
   reply(socket);
   t.mock.timers.tick(1999);
   assert.equal(socket.sent.length, 6);

@@ -189,15 +189,21 @@ export const startHttpMp4Stream = (
         });
         signal.throwIfAborted();
         const currentTime = video.currentTime;
-        if (ahead > 0 && currentTime >= time && currentTime < time + ahead &&
-            contiguousBufferAhead(buffer.buffered, currentTime) === 0) {
+        if (
+          ahead > 0 &&
+          currentTime >= time &&
+          currentTime < time + ahead &&
+          contiguousBufferAhead(buffer.buffered, currentTime) === 0
+        ) {
           throw new Error('HTTP MP4 buffer removal reached the playhead');
         }
       };
 
       while (!signal.aborted) {
         /* Do not accumulate media indefinitely if playback cannot keep up. */
-        while (totalBufferedAhead(buffer.buffered, video.currentTime) > BUFFER_AHEAD) {
+        while (
+          totalBufferedAhead(buffer.buffered, video.currentTime) > BUFFER_AHEAD
+        ) {
           await waitForEvent(video, 'timeupdate', signal);
           signal.throwIfAborted();
         }

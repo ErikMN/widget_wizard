@@ -29,21 +29,28 @@ const readNpt = (value: string): number | undefined => {
   const time = clock
     ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3])
     : Number(value);
-  return Number.isFinite(time) && time <= Number.MAX_SAFE_INTEGER ? time : undefined;
+  return Number.isFinite(time) && time <= Number.MAX_SAFE_INTEGER
+    ? time
+    : undefined;
 };
 
 /* Only numeric NPT ranges are used for recording alignment. Missing,
  * live, unsupported or malformed ranges do not provide an anchor.
  */
-export const parseNptRange = (value: string | undefined): NptRange | undefined => {
+export const parseNptRange = (
+  value: string | undefined
+): NptRange | undefined => {
   const match = /^npt=([^-]+)-([^-]*)$/i.exec(value?.trim() ?? '');
   if (!match) {
     return undefined;
   }
   const start = readNpt(match[1]);
   const end = match[2] ? readNpt(match[2]) : undefined;
-  if (start === undefined || (match[2] && end === undefined) ||
-      (end !== undefined && end < start)) {
+  if (
+    start === undefined ||
+    (match[2] && end === undefined) ||
+    (end !== undefined && end < start)
+  ) {
     return undefined;
   }
   return end === undefined ? { start } : { start, end };
@@ -161,11 +168,17 @@ export const recordingMediaOrigin = (
   pictureMediaTime: number,
   clockRate: number
 ): number | undefined => {
-  if (!isRtpTimestamp(anchor.rtpTimestamp) || !isRtpTimestamp(pictureTimestamp) ||
-      !Number.isFinite(anchor.range.start) || anchor.range.start < 0 ||
-      anchor.range.start > Number.MAX_SAFE_INTEGER ||
-      !Number.isSafeInteger(clockRate) || clockRate <= 0 ||
-      !Number.isFinite(pictureMediaTime) || pictureMediaTime < 0) {
+  if (
+    !isRtpTimestamp(anchor.rtpTimestamp) ||
+    !isRtpTimestamp(pictureTimestamp) ||
+    !Number.isFinite(anchor.range.start) ||
+    anchor.range.start < 0 ||
+    anchor.range.start > Number.MAX_SAFE_INTEGER ||
+    !Number.isSafeInteger(clockRate) ||
+    clockRate <= 0 ||
+    !Number.isFinite(pictureMediaTime) ||
+    pictureMediaTime < 0
+  ) {
     return undefined;
   }
   const delta = (pictureTimestamp - anchor.rtpTimestamp) >>> 0;
@@ -175,5 +188,6 @@ export const recordingMediaOrigin = (
   const ticks = delta > 0x80000000 ? delta - 0x100000000 : delta;
   const origin = anchor.range.start + ticks / clockRate - pictureMediaTime;
   return Number.isFinite(origin) && Math.abs(origin) <= Number.MAX_SAFE_INTEGER
-    ? origin : undefined;
+    ? origin
+    : undefined;
 };

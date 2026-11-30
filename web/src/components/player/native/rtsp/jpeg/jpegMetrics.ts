@@ -5,7 +5,8 @@ import type { JpegFrame } from './jpegFrame';
  * The next timestamp supplies the preceding image's duration.
  */
 export const createJpegMetrics = (clockRate: number) => {
-  let previous: { source: number; timestamp: number; bytes: number } | undefined;
+  let previous:
+    { source: number; timestamp: number; bytes: number } | undefined;
   let metrics: StreamMetrics = { encoding: 'JPEG' };
   let ticks = 0;
   let bytes = 0;
@@ -24,13 +25,21 @@ export const createJpegMetrics = (clockRate: number) => {
       frames++;
       if (ticks >= clockRate) {
         const seconds = ticks / clockRate;
-        metrics = { encoding: 'JPEG', frameRate: frames / seconds, bitrate: bytes * 8 / seconds };
+        metrics = {
+          encoding: 'JPEG',
+          frameRate: frames / seconds,
+          bitrate: (bytes * 8) / seconds
+        };
         ticks = 0;
         bytes = 0;
         frames = 0;
       }
     }
-    previous = { source: frame.ssrc, timestamp: frame.timestamp, bytes: frame.data.byteLength };
+    previous = {
+      source: frame.ssrc,
+      timestamp: frame.timestamp,
+      bytes: frame.data.byteLength
+    };
   };
 
   return { push, read: () => metrics };

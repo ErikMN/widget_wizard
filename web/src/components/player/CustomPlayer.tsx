@@ -147,7 +147,11 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       () => getAvailableStreamFormats(deviceFormats),
       [deviceFormats]
     );
-    const format = getStreamFormat(savedFormat, initialFormat, availableFormats);
+    const format = getStreamFormat(
+      savedFormat,
+      initialFormat,
+      availableFormats
+    );
 
     /**
      * VAPIX parameters
@@ -232,13 +236,19 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
      */
     const reconnectAttempts = useRef(0);
     const retryStream = useCallback(() => {
-      if (playbackRequestedRef.current && document.visibilityState === 'visible') {
+      if (
+        playbackRequestedRef.current &&
+        document.visibilityState === 'visible'
+      ) {
         reconnectAttempts.current++;
         setRefresh((value) => value + 1);
       }
     }, []);
-    const { schedule: retryEndedStream, reset: resetRetries, cancel: cancelRetry } =
-      usePlaybackRetry(autoRetry && play && Boolean(host), retryStream);
+    const {
+      schedule: retryEndedStream,
+      reset: resetRetries,
+      cancel: cancelRetry
+    } = usePlaybackRetry(autoRetry && play && Boolean(host), retryStream);
 
     const onRefresh = useCallback(() => {
       setStoppedSnapshotUrl(undefined);
@@ -286,13 +296,15 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       }
     }, [videoProperties, resetRetries]);
 
-    const audioElement = videoProperties?.volume !== undefined
-      ? videoProperties.el as HTMLVideoElement
-      : undefined;
-    const { volume, muted, audioBlocked, toggleMute, setVolume } = usePlaybackVolume(
-      audioElement, preferredVolume, saveVolume
-    );
-    const playbackMetrics = useRef<ReturnType<typeof createPlaybackMetrics> | undefined>(undefined);
+    const audioElement =
+      videoProperties?.volume !== undefined
+        ? (videoProperties.el as HTMLVideoElement)
+        : undefined;
+    const { volume, muted, audioBlocked, toggleMute, setVolume } =
+      usePlaybackVolume(audioElement, preferredVolume, saveVolume);
+    const playbackMetrics = useRef<
+      ReturnType<typeof createPlaybackMetrics> | undefined
+    >(undefined);
     useLayoutEffect(() => {
       playbackMetrics.current = createPlaybackMetrics();
       return () => {
@@ -327,7 +339,7 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
           play
             ? getStoppedSnapshotUrl(
                 host,
-                secure ?? (window.location.protocol === 'https:'),
+                secure ?? window.location.protocol === 'https:',
                 playbackParameters,
                 Date.now()
               )
@@ -359,19 +371,16 @@ export const CustomPlayer = forwardRef<PlayerNativeElement, CustomPlayerProps>(
       link.dispatchEvent(event);
     }, [videoProperties]);
 
-    const onVapix = useCallback(
-      (key: string, value: string) => {
-        setVapixParameters((p: typeof vapixParams) => {
-          const newParams = { ...p, [key]: value };
-          if (value === '') {
-            delete newParams[key];
-          }
-          return newParams;
-        });
-        setRefresh((refreshCount) => refreshCount + 1);
-      },
-      []
-    );
+    const onVapix = useCallback((key: string, value: string) => {
+      setVapixParameters((p: typeof vapixParams) => {
+        const newParams = { ...p, [key]: value };
+        if (value === '') {
+          delete newParams[key];
+        }
+        return newParams;
+      });
+      setRefresh((refreshCount) => refreshCount + 1);
+    }, []);
 
     /**
      * Reconnect playback after the page becomes visible again.

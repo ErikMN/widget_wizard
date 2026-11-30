@@ -1,5 +1,7 @@
 /* ISO BMFF box encoding, using big-endian integers. */
-export const joinBytes = (...parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
+export const joinBytes = (
+  ...parts: readonly Uint8Array[]
+): Uint8Array<ArrayBuffer> => {
   const size = parts.reduce((sum, part) => sum + part.byteLength, 0);
   if (size > 0xffffffff) {
     throw new Error('MP4 data exceeds 32-bit size');
@@ -75,8 +77,15 @@ export const box = (type: string, ...parts: readonly Uint8Array[]) => {
 };
 
 export const fullBox = (
-  type: string, version: number, flags: number, ...parts: readonly Uint8Array[]
+  type: string,
+  version: number,
+  flags: number,
+  ...parts: readonly Uint8Array[]
 ) => {
   checkUnsigned(flags, 0xffffff);
-  return box(type, u8(version, flags >> 16, (flags >> 8) & 0xff, flags & 0xff), ...parts);
+  return box(
+    type,
+    u8(version, flags >> 16, (flags >> 8) & 0xff, flags & 0xff),
+    ...parts
+  );
 };

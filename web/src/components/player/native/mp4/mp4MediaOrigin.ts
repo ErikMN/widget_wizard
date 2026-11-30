@@ -26,16 +26,21 @@ export const createMp4MediaOrigin = (
   audioRate: number,
   audioOffset: bigint
 ): Mp4MediaOrigin => {
-  if (!Number.isSafeInteger(video.presentationTimestamp) ||
-      !Number.isSafeInteger(video.decodeTimestamp) ||
-      !Number.isSafeInteger(audioRate) || audioRate < 1 ||
-      audio.decodeTimestamp < 0n) {
+  if (
+    !Number.isSafeInteger(video.presentationTimestamp) ||
+    !Number.isSafeInteger(video.decodeTimestamp) ||
+    !Number.isSafeInteger(audioRate) ||
+    audioRate < 1 ||
+    audio.decodeTimestamp < 0n
+  ) {
     throw new Error('Invalid MP4 media origin timing');
   }
 
   const videoRate = BigInt(H264_CLOCK_RATE);
   const rate = BigInt(audioRate);
-  const firstVideo = BigInt(Math.min(video.presentationTimestamp, video.decodeTimestamp));
+  const firstVideo = BigInt(
+    Math.min(video.presentationTimestamp, video.decodeTimestamp)
+  );
   const firstAudio = audio.decodeTimestamp + audioOffset;
   if (firstVideo * rate <= firstAudio * videoRate) {
     return {

@@ -28,7 +28,10 @@ type PendingSample =
  * the startup deadline, the sink and session termination.
  */
 export const createAvSync = (format: AacFormat) => {
-  const audioFormat = { ...format, audioSpecificConfig: new Uint8Array(format.audioSpecificConfig) };
+  const audioFormat = {
+    ...format,
+    audioSpecificConfig: new Uint8Array(format.audioSpecificConfig)
+  };
   const videoClock = createRtcpTrackClock(H264_CLOCK_RATE);
   const audioClock = createRtcpTrackClock(audioFormat.sampleRate);
   const pending: PendingSample[] = [];
@@ -66,7 +69,10 @@ export const createAvSync = (format: AacFormat) => {
     if (!muxer) {
       throw new Error('Missing synchronized MP4 muxer');
     }
-    const segments = entry.track === 'video' ? muxer.push(entry.sample) : muxer.pushAudio(entry.sample);
+    const segments =
+      entry.track === 'video'
+        ? muxer.push(entry.sample)
+        : muxer.pushAudio(entry.sample);
     for (const segment of segments) {
       output.push(segment);
     }
@@ -84,16 +90,25 @@ export const createAvSync = (format: AacFormat) => {
      */
     const offset = rtcpClockOffset(video, audio);
     const pts = firstVideo.presentationTimestamp;
-    const relative = createMp4MediaOrigin({
-      presentationTimestamp: 0,
-      decodeTimestamp: firstVideo.decodeTimestamp - pts
-    }, firstAudio, audioFormat.sampleRate, offset);
+    const relative = createMp4MediaOrigin(
+      {
+        presentationTimestamp: 0,
+        decodeTimestamp: firstVideo.decodeTimestamp - pts
+      },
+      firstAudio,
+      audioFormat.sampleRate,
+      offset
+    );
     const videoOrigin = relative.video + pts;
     if (!Number.isSafeInteger(videoOrigin)) {
       throw new Error('MP4 video origin exceeds integer range');
     }
     const origin = { video: videoOrigin, audio: relative.audio };
-    muxer = createAvcMuxer({ format: audioFormat, origin, separateTracks: true });
+    muxer = createAvcMuxer({
+      format: audioFormat,
+      origin,
+      separateTracks: true
+    });
     /* Video initialization must precede audio. Preserve decode order
      * within each track and arrival order for the remaining samples.
      */
@@ -109,9 +124,14 @@ export const createAvSync = (format: AacFormat) => {
     /* Media bytes do not include MP4 box headers and NAL length fields.
      * Check the actual output before exposing any startup fragments.
      */
-    const bytes = output.reduce((sum, segment) => sum + segment.bytes.byteLength, 0);
+    const bytes = output.reduce(
+      (sum, segment) => sum + segment.bytes.byteLength,
+      0
+    );
     if (output.length > MAX_PENDING_SEGMENTS || bytes > MAX_PENDING_BYTES) {
-      throw new Error('AV synchronization startup output exceeds storage limits');
+      throw new Error(
+        'AV synchronization startup output exceeds storage limits'
+      );
     }
     clearPending();
     return output;
@@ -155,7 +175,11 @@ export const createAvSync = (format: AacFormat) => {
         const sample = entry.sample;
         const { unit } = sample;
         if (!firstVideo) {
-          if (!sample.startsRun || !unit.isIdr || !Number.isSafeInteger(sample.presentationTimestamp)) {
+          if (
+            !sample.startsRun ||
+            !unit.isIdr ||
+            !Number.isSafeInteger(sample.presentationTimestamp)
+          ) {
             throw new Error('Invalid first synchronized AVC sample');
           }
           clock.setAnchor(unit.timestamp);
@@ -164,8 +188,10 @@ export const createAvSync = (format: AacFormat) => {
         if (sample.startsRun) {
           segments++;
         }
-        bytes = unit.nalUnits.reduce((sum, nal) => sum + nal.byteLength, 0)
-          + unit.configuration.sps.nal.byteLength + unit.configuration.pps.nal.byteLength;
+        bytes =
+          unit.nalUnits.reduce((sum, nal) => sum + nal.byteLength, 0) +
+          unit.configuration.sps.nal.byteLength +
+          unit.configuration.pps.nal.byteLength;
       } else {
         const sample = entry.sample;
         if (!firstAudio) {
@@ -178,9 +204,13 @@ export const createAvSync = (format: AacFormat) => {
         bytes = sample.unit.data.byteLength;
       }
 
-      if (pendingSegments + segments > MAX_PENDING_SEGMENTS ||
-          pendingBytes + bytes > MAX_STARTUP_BYTES) {
-        throw new AvSyncStartupLimitError('AV synchronization startup exceeds storage limits');
+      if (
+        pendingSegments + segments > MAX_PENDING_SEGMENTS ||
+        pendingBytes + bytes > MAX_STARTUP_BYTES
+      ) {
+        throw new AvSyncStartupLimitError(
+          'AV synchronization startup exceeds storage limits'
+        );
       }
       pending.push(entry);
       pendingBytes += bytes;
@@ -192,10 +222,15 @@ export const createAvSync = (format: AacFormat) => {
     }
   };
 
-  const pushVideo = (sample: H264TrackSample) => push({ track: 'video', sample });
-  const pushAudio = (sample: AacTrackSample) => push({ track: 'audio', sample });
+  const pushVideo = (sample: H264TrackSample) =>
+    push({ track: 'video', sample });
+  const pushAudio = (sample: AacTrackSample) =>
+    push({ track: 'audio', sample });
 
-  const pushReport = (track: PendingSample['track'], report: RtcpSenderReport): Mp4Segment[] => {
+  const pushReport = (
+    track: PendingSample['track'],
+    report: RtcpSenderReport
+  ): Mp4Segment[] => {
     checkOpen();
     if (muxer) {
       return [];
@@ -219,5 +254,13 @@ export const createAvSync = (format: AacFormat) => {
     }
   };
 
-  return { bindSource, hasAnchor, pushVideo, pushAudio, pushReport, finish, close };
+  return {
+    bindSource,
+    hasAnchor,
+    pushVideo,
+    pushAudio,
+    pushReport,
+    finish,
+    close
+  };
 };

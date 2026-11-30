@@ -46,13 +46,20 @@ export const createRtcpTrackClock = (clockRate: number) => {
      * Once bound, keep the first usable matching report for initial
      * synchronization. Subsequent reports must not move that origin.
      */
-    if (source === undefined || (source === packet.ssrc && report === undefined)) {
+    if (
+      source === undefined ||
+      (source === packet.ssrc && report === undefined)
+    ) {
       report = { ...packet };
     }
   };
 
   const getAnchor = (): RtpClockAnchor | undefined => {
-    if (source === undefined || timestamp === undefined || report === undefined) {
+    if (
+      source === undefined ||
+      timestamp === undefined ||
+      report === undefined
+    ) {
       return undefined;
     }
     return { ssrc: source, timestamp, clockRate, report };

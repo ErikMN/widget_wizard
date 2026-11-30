@@ -13,7 +13,9 @@
 import { readParameterSet, type H264BitReader } from './h264Bits';
 import { readH264Vui, type H264Vui } from './h264Vui';
 
-const EXTENDED_PROFILES = [44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 244];
+const EXTENDED_PROFILES = [
+  44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 244
+];
 
 export interface H264Sps {
   readonly id: number;
@@ -48,7 +50,10 @@ export interface H264Pps {
   readonly sliceGroupMapType?: number;
   readonly sliceGroupChangeRate?: number;
   readonly sliceGroupRunLengths?: readonly number[];
-  readonly sliceGroupRectangles?: readonly { topLeft: number; bottomRight: number }[];
+  readonly sliceGroupRectangles?: readonly {
+    topLeft: number;
+    bottomRight: number;
+  }[];
   readonly sliceGroupMapUnits?: number;
   readonly numRefIdxL0DefaultActive: number;
   readonly numRefIdxL1DefaultActive: number;
@@ -154,7 +159,9 @@ export const parseH264Sps = (nal: Uint8Array): H264Sps => {
   if (width < 1 || height < 1 || width > 65535 || height > 65535) {
     throw new Error('Invalid H.264 picture dimensions');
   }
-  const vui = reader.readFlag() ? readH264Vui(reader, maxNumRefFrames) : undefined;
+  const vui = reader.readFlag()
+    ? readH264Vui(reader, maxNumRefFrames)
+    : undefined;
   if (reader.remaining !== 0) {
     throw new Error('Invalid H.264 SPS ending');
   }
@@ -196,7 +203,8 @@ export const parseH264Pps = (nal: Uint8Array): H264Pps => {
   let sliceGroupMapType: number | undefined;
   let sliceGroupChangeRate: number | undefined;
   let sliceGroupRunLengths: number[] | undefined;
-  let sliceGroupRectangles: { topLeft: number; bottomRight: number }[] | undefined;
+  let sliceGroupRectangles:
+    { topLeft: number; bottomRight: number }[] | undefined;
   let sliceGroupMapUnits: number | undefined;
   if (numSliceGroups > 1) {
     sliceGroupMapType = reader.readUnsigned(6);
@@ -247,9 +255,12 @@ export const parseH264Pps = (nal: Uint8Array): H264Pps => {
   const chromaQpIndexOffset = reader.readSigned();
   /* The lower QP bound depends on luma bit depth, which is at most 14. */
   if (
-    picInitQpMinus26 < -62 || picInitQpMinus26 > 25 ||
-    picInitQsMinus26 < -26 || picInitQsMinus26 > 25 ||
-    chromaQpIndexOffset < -12 || chromaQpIndexOffset > 12
+    picInitQpMinus26 < -62 ||
+    picInitQpMinus26 > 25 ||
+    picInitQsMinus26 < -26 ||
+    picInitQsMinus26 > 25 ||
+    chromaQpIndexOffset < -12 ||
+    chromaQpIndexOffset > 12
   ) {
     throw new Error('Invalid H.264 PPS quantization parameter');
   }

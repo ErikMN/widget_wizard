@@ -53,32 +53,41 @@ const readHrd = (reader: H264BitReader): H264HrdTiming => {
   };
 };
 
-export const readH264Vui = (reader: H264BitReader, maxNumRefFrames: number): H264Vui => {
-  if (reader.readFlag()) { /* aspect_ratio_info_present_flag */
+export const readH264Vui = (
+  reader: H264BitReader,
+  maxNumRefFrames: number
+): H264Vui => {
+  if (reader.readFlag()) {
+    /* aspect_ratio_info_present_flag */
     if (reader.readBits(8) === 255) {
       reader.readBits(16); /* sar_width */
       reader.readBits(16); /* sar_height */
     }
   }
-  if (reader.readFlag()) { /* overscan_info_present_flag */
+  if (reader.readFlag()) {
+    /* overscan_info_present_flag */
     reader.readFlag(); /* overscan_appropriate_flag */
   }
-  if (reader.readFlag()) { /* video_signal_type_present_flag */
+  if (reader.readFlag()) {
+    /* video_signal_type_present_flag */
     reader.readBits(3); /* video_format */
     reader.readFlag(); /* video_full_range_flag */
-    if (reader.readFlag()) { /* colour_description_present_flag */
+    if (reader.readFlag()) {
+      /* colour_description_present_flag */
       reader.readBits(8); /* colour_primaries */
       reader.readBits(8); /* transfer_characteristics */
       reader.readBits(8); /* matrix_coefficients */
     }
   }
-  if (reader.readFlag()) { /* chroma_loc_info_present_flag */
+  if (reader.readFlag()) {
+    /* chroma_loc_info_present_flag */
     reader.readUnsigned(5); /* chroma_sample_loc_type_top_field */
     reader.readUnsigned(5); /* chroma_sample_loc_type_bottom_field */
   }
 
   let timing: H264Vui['timing'];
-  if (reader.readFlag()) { /* timing_info_present_flag */
+  if (reader.readFlag()) {
+    /* timing_info_present_flag */
     const numUnitsInTick = reader.readBits(32);
     const timeScale = reader.readBits(32);
     const fixedFrameRate = reader.readFlag();
@@ -91,27 +100,32 @@ export const readH264Vui = (reader: H264BitReader, maxNumRefFrames: number): H26
   const nalHrd = reader.readFlag() ? readHrd(reader) : undefined;
   const vclHrd = reader.readFlag() ? readHrd(reader) : undefined;
   /* Annex E.2.2 requires the delay lengths to agree when both HRDs exist. */
-  if (nalHrd && vclHrd && (
-    nalHrd.initialCpbRemovalDelayLength !== vclHrd.initialCpbRemovalDelayLength ||
-    nalHrd.cpbRemovalDelayLength !== vclHrd.cpbRemovalDelayLength ||
-    nalHrd.dpbOutputDelayLength !== vclHrd.dpbOutputDelayLength ||
-    nalHrd.timeOffsetLength !== vclHrd.timeOffsetLength
-  )) {
+  if (
+    nalHrd &&
+    vclHrd &&
+    (nalHrd.initialCpbRemovalDelayLength !==
+      vclHrd.initialCpbRemovalDelayLength ||
+      nalHrd.cpbRemovalDelayLength !== vclHrd.cpbRemovalDelayLength ||
+      nalHrd.dpbOutputDelayLength !== vclHrd.dpbOutputDelayLength ||
+      nalHrd.timeOffsetLength !== vclHrd.timeOffsetLength)
+  ) {
     throw new Error('Conflicting H.264 HRD delay lengths');
   }
   const lowDelayHrd = nalHrd || vclHrd ? reader.readFlag() : undefined;
-  if (lowDelayHrd && (
-    timing?.fixedFrameRate ||
-    (nalHrd && nalHrd.cpbCount !== 1) ||
-    (vclHrd && vclHrd.cpbCount !== 1)
-  )) {
+  if (
+    lowDelayHrd &&
+    (timing?.fixedFrameRate ||
+      (nalHrd && nalHrd.cpbCount !== 1) ||
+      (vclHrd && vclHrd.cpbCount !== 1))
+  ) {
     throw new Error('Invalid H.264 low-delay HRD parameters');
   }
   const picStructPresent = reader.readFlag();
 
   let maxNumReorderFrames: number | undefined;
   let maxDecFrameBuffering: number | undefined;
-  if (reader.readFlag()) { /* bitstream_restriction_flag */
+  if (reader.readFlag()) {
+    /* bitstream_restriction_flag */
     reader.readFlag(); /* motion_vectors_over_pic_boundaries_flag */
     reader.readUnsigned(16); /* max_bytes_per_pic_denom */
     reader.readUnsigned(16); /* max_bits_per_mb_denom */
@@ -120,9 +134,20 @@ export const readH264Vui = (reader: H264BitReader, maxNumRefFrames: number): H26
     reader.readUnsigned(16); /* log2_max_mv_length_vertical */
     maxNumReorderFrames = reader.readUnsigned(16);
     maxDecFrameBuffering = reader.readUnsigned(16);
-    if (maxNumReorderFrames > maxDecFrameBuffering || maxNumRefFrames > maxDecFrameBuffering) {
+    if (
+      maxNumReorderFrames > maxDecFrameBuffering ||
+      maxNumRefFrames > maxDecFrameBuffering
+    ) {
       throw new Error('Invalid H.264 VUI decoded picture buffer bounds');
     }
   }
-  return { timing, nalHrd, vclHrd, lowDelayHrd, picStructPresent, maxNumReorderFrames, maxDecFrameBuffering };
+  return {
+    timing,
+    nalHrd,
+    vclHrd,
+    lowDelayHrd,
+    picStructPresent,
+    maxNumReorderFrames,
+    maxDecFrameBuffering
+  };
 };
