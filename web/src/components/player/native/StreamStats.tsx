@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import AssessmentIcon from '@mui/icons-material/Assessment';
-import { getStreamStats } from './streamStats';
+import { getStreamStats } from './getStreamStats';
 import type { StreamFormat, StreamMetrics } from './types';
 
 const StatsWrapper = styled.div`

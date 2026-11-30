@@ -11,7 +11,7 @@ before(async () => {
     server: { middlewareMode: true }
   });
   ({ getStreamStats } = await server.ssrLoadModule(
-    '/src/components/player/native/streamStats.ts'
+    '/src/components/player/native/getStreamStats.ts'
   ));
 });
 
