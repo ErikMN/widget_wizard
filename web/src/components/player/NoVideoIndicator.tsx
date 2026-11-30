@@ -1,7 +1,13 @@
 import React from 'react';
 import VideocamOffIcon from '@mui/icons-material/VideocamOff';
 
-export const NoVideoIndicator: React.FC = () => (
+interface NoVideoIndicatorProps {
+  readonly snapshotUrl?: string;
+}
+
+export const NoVideoIndicator: React.FC<NoVideoIndicatorProps> = ({
+  snapshotUrl
+}) => (
   <div
     style={{
       position: 'absolute',
@@ -17,6 +23,19 @@ export const NoVideoIndicator: React.FC = () => (
       backgroundColor: 'black' /* Make sure the video area is black */
     }}
   >
-    <VideocamOffIcon sx={{ fontSize: 72 }} />
+    {snapshotUrl && (
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: `url("${snapshotUrl}")`,
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: 'contain',
+          opacity: 0.4
+        }}
+      />
+    )}
+    <VideocamOffIcon sx={{ fontSize: 72, position: 'relative' }} />
   </div>
 );

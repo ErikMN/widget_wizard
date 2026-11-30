@@ -9,6 +9,7 @@ let React;
 let testing;
 let PlaybackArea;
 let PlayerControls;
+let CustomPlayer;
 
 const mp4Module = `
 export const startHttpMp4Stream = (video, src, onEnded, metrics) => {
@@ -48,7 +49,8 @@ before(async () => {
     'MutationObserver',
     'Event',
     'MouseEvent',
-    'navigator'
+    'navigator',
+    'localStorage'
   ]) {
     Object.defineProperty(globalThis, key, {
       configurable: true,
@@ -67,6 +69,27 @@ before(async () => {
         name: 'playback-area-test',
         enforce: 'pre',
         resolveId(id) {
+          if (id === '../context/AppContext') {
+            return '\0playback-area-test:app-context';
+          }
+          if (id === '../context/ParametersContext') {
+            return '\0playback-area-test:parameters-context';
+          }
+          if (id === './SystemStatsOverlay') {
+            return '\0playback-area-test:system-stats';
+          }
+          if (id === './native/StreamStats') {
+            return '\0playback-area-test:stream-stats';
+          }
+          if (id === '@mui/material') {
+            return '\0playback-area-test:media-query';
+          }
+          if (id === '@mui/material/styles') {
+            return '\0playback-area-test:mui-theme';
+          }
+          if (id === '@mui/material/CircularProgress') {
+            return '\0playback-area-test:icon';
+          }
           if (id === './PlayerSettings') {
             return '\0playback-area-test:settings';
           }
@@ -93,9 +116,29 @@ before(async () => {
           }
         },
         load(id) {
+          if (id === '\0playback-area-test:app-context') {
+            return 'export const useAppSettingsContext = () => ({ appSettings: { debug: false } });';
+          }
+          if (id === '\0playback-area-test:parameters-context') {
+            return 'export const useParameters = () => ({ parameters: undefined });';
+          }
+          if (id === '\0playback-area-test:system-stats') {
+            return 'export const SystemStatsOverlay = ({ children }) => children;';
+          }
+          if (id === '\0playback-area-test:stream-stats') {
+            return 'export const StreamStats = () => null;';
+          }
+          if (id === '\0playback-area-test:media-query') {
+            return 'export const useMediaQuery = () => false;';
+          }
+          if (id === '\0playback-area-test:mui-theme') {
+            return 'export const useTheme = () => ({ breakpoints: { down: () => "" } });';
+          }
           /* Keep unrelated settings and styled buttons out of the progress tests. */
           if (id === '\0playback-area-test:settings') {
-            return 'export const PlayerSettings = () => null;';
+            return `import React from 'react';
+              export const PlayerSettings = ({ onVapix }) =>
+                React.createElement('button', { onClick: () => onVapix('camera', '3') }, 'Change camera');`;
           }
           if (id === '\0playback-area-test:controls') {
             return `import React from 'react';
@@ -134,10 +177,14 @@ before(async () => {
   ({ PlayerControls } = await server.ssrLoadModule(
     '/src/components/player/PlayerControls.tsx'
   ));
+  ({ CustomPlayer } = await server.ssrLoadModule(
+    '/src/components/player/CustomPlayer.tsx'
+  ));
 });
 
 afterEach(() => {
   testing?.cleanup();
+  window.localStorage.clear();
   delete globalThis.__mp4Playback;
   delete globalThis.__jpegPlayback;
   delete globalThis.__h264Playback;
@@ -156,6 +203,7 @@ after(async () => {
     'Event',
     'MouseEvent',
     'navigator',
+    'localStorage',
     'IS_REACT_ACT_ENVIRONMENT'
   ]) {
     delete globalThis[key];
@@ -971,5 +1019,113 @@ test('HTTP MP4 completion and replacement ignore obsolete playback callbacks', (
     current.view.unmount();
     testing.act(() => next.onEnded(false));
     assert.deepEqual(endings, [true]);
+  }
+});
+
+const mountCustomPlayer = (
+  parameters = { camera: '2', resolution: '1920x1080' },
+  initialFormat = 'MP4_H264'
+) =>
+  testing.render(React.createElement(CustomPlayer, {
+    hostname: 'camera',
+    vapixParams: parameters,
+    initialFormat,
+    autoPlay: true
+  }));
+
+const readStoppedSnapshot = (view) =>
+  Array.from(view.container.querySelectorAll('div')).find(
+    (element) => element.style.backgroundImage.includes('/axis-cgi/jpg/image.cgi')
+  );
+
+test('explicit stop displays one faded live snapshot and play removes it', () => {
+  const view = mountCustomPlayer();
+  const stream = globalThis.__mp4Playback;
+  assert.ok(stream);
+  assert.equal(readStoppedSnapshot(view), undefined);
+
+  testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
+  assert.equal(stream.stopped, true);
+  const snapshot = readStoppedSnapshot(view);
+  assert.ok(snapshot);
+  assert.equal(snapshot.style.opacity, '0.4');
+  assert.equal(snapshot.style.backgroundSize, 'contain');
+  const url = new URL(snapshot.style.backgroundImage.slice(4, -1).replace(/^["']|["']$/g, ''));
+  assert.equal(url.origin, 'https://camera');
+  assert.equal(url.searchParams.get('camera'), '2');
+  assert.equal(url.searchParams.get('resolution'), '1920x1080');
+  assert.equal(url.searchParams.get('audio'), '0');
+  assert.ok(Number(url.searchParams.get('timestamp')) > 0);
+
+  testing.fireEvent.click(view.getByRole('button', { name: 'Play' }));
+  assert.equal(readStoppedSnapshot(view), undefined);
+  assert.notEqual(globalThis.__mp4Playback, stream);
+  assert.equal(globalThis.__mp4Playback.stopped, false);
+});
+
+test('changing camera while stopped clears the snapshot without starting playback', () => {
+  const view = mountCustomPlayer();
+  const stream = globalThis.__mp4Playback;
+  testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
+  assert.ok(readStoppedSnapshot(view));
+  testing.fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+  testing.fireEvent.click(view.getByRole('button', { name: 'Change camera' }));
+  assert.equal(readStoppedSnapshot(view), undefined);
+  assert.equal(globalThis.__mp4Playback, stream);
+  assert.equal(stream.stopped, true);
+});
+
+test('recording stop and stream failure do not display a live snapshot', () => {
+  const recording = mountCustomPlayer(
+    { recordingid: 'recording', camera: '2' },
+    'RTP_H264'
+  );
+  assert.equal(globalThis.__h264Playback.options.recording, true);
+  testing.fireEvent.click(recording.getByRole('button', { name: 'Stop' }));
+  assert.equal(globalThis.__h264Playback.stopped, true);
+  assert.equal(readStoppedSnapshot(recording), undefined);
+  recording.unmount();
+
+  const live = mountCustomPlayer();
+  testing.act(() => globalThis.__mp4Playback.onEnded(false));
+  assert.equal(readStoppedSnapshot(live), undefined);
+});
+
+test('automatic suspension does not request a snapshot or restart an explicitly stopped stream', () => {
+  let visibility = 'visible';
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => visibility
+  });
+  const changeVisibility = (value) => {
+    visibility = value;
+    testing.act(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+
+  try {
+    const view = mountCustomPlayer();
+    const first = globalThis.__mp4Playback;
+    changeVisibility('hidden');
+    assert.equal(first.stopped, true);
+    assert.equal(readStoppedSnapshot(view), undefined);
+    changeVisibility('visible');
+    const resumed = globalThis.__mp4Playback;
+    assert.notEqual(resumed, first);
+
+    testing.fireEvent.click(view.getByRole('button', { name: 'Stop' }));
+    const snapshot = readStoppedSnapshot(view);
+    assert.ok(snapshot);
+    changeVisibility('hidden');
+    changeVisibility('visible');
+    assert.equal(readStoppedSnapshot(view), snapshot);
+    assert.equal(globalThis.__mp4Playback, resumed);
+    assert.equal(resumed.stopped, true);
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(document, 'visibilityState', descriptor);
+    } else {
+      delete document.visibilityState;
+    }
   }
 });
