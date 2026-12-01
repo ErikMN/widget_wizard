@@ -78,7 +78,10 @@ interface PrivacyMaskContextProps {
   /* Size of the video being played, reported by the canvas */
   streamSize: { width: number; height: number } | null;
   setStreamSize: (size: { width: number; height: number } | null) => void;
-  listMasks: () => Promise<void>;
+  /* Keep the editor hidden until the stopped camera's mask points are loaded. */
+  ptzMoving: boolean;
+  setPtzMoving: (moving: boolean) => void;
+  listMasks: (signal?: AbortSignal) => Promise<void>;
   /* Re-read masks, rotation and mask color from the camera */
   refresh: () => Promise<void>;
   /* nameFor picks a free name, by default "Mask N" */
@@ -118,6 +121,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   /* Local state */
   const [masks, setMasks] = useState<PrivacyMask[]>([]);
   const [selectedMaskId, setSelectedMaskId] = useState<number | null>(null);
+  const [ptzMoving, setPtzMoving] = useState(false);
   const [streamSize, setStreamSizeState] = useState<{
     width: number;
     height: number;
@@ -325,42 +329,50 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   /* Actions */
 
   /* Read the mask list from the camera */
-  const listMasks = useCallback(async () => {
-    if (!frame || !capabilities.supported) {
-      return;
-    }
-    const requestId = ++listRequestIdRef.current;
-    const mutationAtStart = mutationCounterRef.current;
-    try {
-      const list = await apiListPrivacyMasks(frame);
-      /* Ignore the answer if a newer list request or a change was started */
-      if (
-        requestId !== listRequestIdRef.current ||
-        mutationAtStart !== mutationCounterRef.current
-      ) {
+  const listMasks = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!frame || !capabilities.supported) {
         return;
       }
-      log('[PrivacyMask] list:', list);
-      masksRef.current = list;
-      /* Names now in the list no longer need to be reserved */
-      list.forEach((mask) => reservedNamesRef.current.delete(mask.name));
-      setMasks(list);
-      setSelectedMaskId((current) =>
-        current !== null && list.some((mask) => mask.id === current)
-          ? current
-          : null
-      );
-    } catch (err) {
-      if (requestId !== listRequestIdRef.current) {
-        return;
+      const requestId = ++listRequestIdRef.current;
+      const mutationAtStart = mutationCounterRef.current;
+      try {
+        const list = await apiListPrivacyMasks(frame, signal);
+        /* Ignore the answer if a newer list request or a change was started */
+        if (
+          signal?.aborted ||
+          requestId !== listRequestIdRef.current ||
+          mutationAtStart !== mutationCounterRef.current
+        ) {
+          return;
+        }
+        log('[PrivacyMask] list:', list);
+        masksRef.current = list;
+        /* Names now in the list no longer need to be reserved */
+        list.forEach((mask) => reservedNamesRef.current.delete(mask.name));
+        setMasks(list);
+        setSelectedMaskId((current) =>
+          current !== null && list.some((mask) => mask.id === current)
+            ? current
+            : null
+        );
+      } catch (err) {
+        /* Background tracking reports failures once and backs off before retrying. */
+        if (signal) {
+          throw err;
+        }
+        if (requestId !== listRequestIdRef.current) {
+          return;
+        }
+        console.error('Failed to list privacy masks:', err);
+        handleOpenAlert(
+          errorMessage(err, 'Failed to list privacy masks'),
+          'error'
+        );
       }
-      console.error('Failed to list privacy masks:', err);
-      handleOpenAlert(
-        errorMessage(err, 'Failed to list privacy masks'),
-        'error'
-      );
-    }
-  }, [frame, capabilities.supported, handleOpenAlert]);
+    },
+    [frame, capabilities.supported, handleOpenAlert]
+  );
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshRotation(), listMasks(), loadAppearance()]);
@@ -707,6 +719,8 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       setSelectedMaskId,
       streamSize,
       setStreamSize,
+      ptzMoving,
+      setPtzMoving,
       listMasks,
       refresh,
       addMask,
@@ -728,6 +742,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       selectedMaskId,
       streamSize,
       setStreamSize,
+      ptzMoving,
       listMasks,
       refresh,
       addMask,

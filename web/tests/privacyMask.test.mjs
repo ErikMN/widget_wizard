@@ -206,3 +206,40 @@ test('enable toggles the MaskWindows parameter by mask id', async (t) => {
     'no'
   );
 });
+
+test('reads only pan, tilt and zoom from the requested PTZ channel', async (t) => {
+  const controller = new AbortController();
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const request = new URL(url, 'http://camera');
+    assert.equal(request.pathname, '/axis-cgi/com/ptz.cgi');
+    assert.equal(request.searchParams.get('query'), 'position');
+    assert.equal(request.searchParams.get('camera'), '2');
+    assert.equal(options.signal, controller.signal);
+    return new Response(
+      'pan=-58.63\r\ntilt=-26.94\r\nzoom=1\r\nfocus=9000\r\nautofocus=on\r\n'
+    );
+  });
+  assert.deepEqual(await api.apiGetPtzPosition('2', controller.signal), {
+    pan: -58.63,
+    tilt: -26.94,
+    zoom: 1
+  });
+});
+
+test('rejects failed or incomplete PTZ position responses', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const body of [
+    'pan=1\ntilt=2',
+    'pan=\ntilt=2\nzoom=1',
+    'pan=NaN\ntilt=2\nzoom=1',
+    '<html>Login required</html>',
+    'Error:\nPTZ not available'
+  ]) {
+    fetch.mock.mockImplementation(async () => new Response(body));
+    await assert.rejects(api.apiGetPtzPosition('1'));
+  }
+  fetch.mock.mockImplementation(
+    async () => new Response('Unauthorized', { status: 401 })
+  );
+  await assert.rejects(api.apiGetPtzPosition('1'), /HTTP 401/);
+});

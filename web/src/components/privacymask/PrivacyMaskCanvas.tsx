@@ -130,7 +130,8 @@ const PrivacyMaskCanvas: React.FC<PrivacyMaskCanvasProps> = ({
     setSelectedMaskId,
     setStreamSize,
     updateMaskPoints,
-    capabilities
+    capabilities,
+    ptzMoving
   } = usePrivacyMaskContext();
 
   /* Local state */
@@ -165,6 +166,14 @@ const PrivacyMaskCanvas: React.FC<PrivacyMaskCanvasProps> = ({
     dragRef.current = next;
     setDrag(next);
   }, []);
+
+  useEffect(() => {
+    if (ptzMoving) {
+      /* An edit started in the previous view must not be saved after a move. */
+      updateDrag(null);
+      lastVertexPressRef.current = null;
+    }
+  }, [ptzMoving, updateDrag]);
 
   /* Sensor coordinates -> screen pixels */
   const toScreen = useCallback(
@@ -458,7 +467,7 @@ const PrivacyMaskCanvas: React.FC<PrivacyMaskCanvasProps> = ({
     }
   };
 
-  if (!frame || videoWidth <= 0 || videoHeight <= 0) {
+  if (ptzMoving || !frame || videoWidth <= 0 || videoHeight <= 0) {
     return null;
   }
 

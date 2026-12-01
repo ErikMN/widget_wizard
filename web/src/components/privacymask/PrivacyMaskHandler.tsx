@@ -2,12 +2,17 @@
  * PrivacyMaskHandler: Drawer content for the privacy masks route.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useAppSettingsContext } from '../context/AppContext';
+import {
+  useAppSettingsContext,
+  useAlertActionsContext,
+  useChannelContext
+} from '../context/AppContext';
 import { useOnScreenMessage } from '../context/OnScreenMessageContext';
 import { useParameters } from '../context/ParametersContext';
 import { useTabVisibility } from '../../helpers/hooks.jsx';
 import { capitalizeFirstLetter } from '../../helpers/utils';
 import { usePrivacyMaskContext } from './PrivacyMaskContext';
+import { usePtzMoveRefresh } from './usePtzMoveRefresh';
 import { MASK_COLORS, MaskColor } from './privacyMaskInterfaces';
 import { getRotatedSize } from './privacyMaskUtils';
 import PrivacyMaskItem from './PrivacyMaskItem';
@@ -45,6 +50,8 @@ const PrivacyMaskHandler: React.FC = () => {
     selectedMaskId,
     setSelectedMaskId,
     streamSize,
+    setPtzMoving,
+    listMasks,
     refresh,
     addMask,
     removeAllMasks,
@@ -52,7 +59,14 @@ const PrivacyMaskHandler: React.FC = () => {
   } = usePrivacyMaskContext();
   const { appSettings } = useAppSettingsContext();
   const { showMessage } = useOnScreenMessage();
-  const { paramsInitialized } = useParameters();
+  const { parameters, paramsInitialized } = useParameters();
+  const { currentChannel } = useChannelContext();
+  const { handleOpenAlert } = useAlertActionsContext();
+  const reportPtzError = useCallback(
+    (message: string) =>
+      handleOpenAlert(`Privacy mask PTZ tracking: ${message}`, 'error'),
+    [handleOpenAlert]
+  );
 
   /* Local state */
   const [openDialog, setOpenDialog] = useState(false);
@@ -69,6 +83,17 @@ const PrivacyMaskHandler: React.FC = () => {
   }, [refresh]);
 
   useTabVisibility(refresh);
+
+  /* Hide mask editing during PTZ movement and reload the stopped view. */
+  usePtzMoveRefresh({
+    enabled:
+      capabilities.supported &&
+      parameters?.['root.Properties.PTZ.PTZ'] === 'yes',
+    channel: currentChannel,
+    refresh: listMasks,
+    onError: reportPtzError,
+    onMovingChange: setPtzMoving
+  });
 
   /* Deselect when leaving the route */
   useEffect(() => () => setSelectedMaskId(null), [setSelectedMaskId]);

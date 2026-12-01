@@ -40,6 +40,19 @@ The backend application needs to be running for this feature to be working.
 * Great for rapid prototyping of modern UI solutions
 * ACAP setup scaffolding included 🔋
 
+### Privacy masks on PTZ cameras
+
+Mask outlines, labels and editing handles hide immediately when Widget Wizard's
+keyboard or crosshair controls start moving or zooming the camera. After the
+stop command succeeds, the app makes a short, bounded check of
+`ptz.cgi?query=position`, then reads `privacymask.cgi?query=listpxjson` before
+showing the editor again. No position requests are made while idle or while
+the controls are moving the camera. Checks are cancelled when the tab is hidden
+or the page is closed. The camera's actual privacy masks remain visible.
+
+Moves made from the camera's official UI or another client are not tracked.
+Reopen the privacy masks page to load mask positions after an external move.
+
 ## Get the latest pre-built release under [Releases](https://github.com/ErikMN/widget_wizard/releases)
 
 ## How to build 🛠️

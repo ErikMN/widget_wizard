@@ -1,10 +1,10 @@
 /* Camera requests for privacy masks.
  *
- * Two camera endpoints are used:
  * - privacymask.cgi adds, moves, removes and lists masks. It answers with an
  *   empty response on success and a text starting with "Error" on failure.
  * - param.cgi is needed to enable/disable, rename and change the look of
  *   masks, because privacymask.cgi does not support those changes.
+ * - com/ptz.cgi reports the camera position so masks can follow PTZ movement.
  */
 import { P_CGI, PM_CGI } from '../constants';
 import {
@@ -15,10 +15,14 @@ import {
 } from './privacyMaskInterfaces';
 import { parseMaskList, toPxPolygon } from './privacyMaskUtils';
 
-const fetchText = async (url: string): Promise<string> => {
+const fetchText = async (
+  url: string,
+  signal?: AbortSignal
+): Promise<string> => {
   const response = await fetch(url, {
     cache: 'no-store',
-    credentials: 'same-origin'
+    credentials: 'same-origin',
+    signal
   });
   const text = await response.text();
   if (!response.ok) {
@@ -61,11 +65,12 @@ const frameParams = (frame: MaskReferenceFrame): URLSearchParams =>
 
 /* List all masks, with points in sensor coordinates */
 export async function apiListPrivacyMasks(
-  frame: MaskReferenceFrame
+  frame: MaskReferenceFrame,
+  signal?: AbortSignal
 ): Promise<PrivacyMask[]> {
   const params = frameParams(frame);
   params.set('query', 'listpxjson');
-  const text = await fetchText(`${PM_CGI}?${params.toString()}`);
+  const text = await fetchText(`${PM_CGI}?${params.toString()}`, signal);
   assertCgiSuccess(text);
   let json: unknown;
   try {
@@ -78,6 +83,38 @@ export async function apiListPrivacyMasks(
     throw new Error('Invalid privacy mask list response');
   }
   return masks;
+}
+
+export interface PtzPosition {
+  pan: number;
+  tilt: number;
+  zoom: number;
+}
+
+/* Ignore focus and other fields: only pan, tilt and zoom move mask points. */
+export async function apiGetPtzPosition(
+  channel: string,
+  signal?: AbortSignal
+): Promise<PtzPosition> {
+  const params = new URLSearchParams({ query: 'position', camera: channel });
+  const text = await fetchText(
+    `/axis-cgi/com/ptz.cgi?${params.toString()}`,
+    signal
+  );
+  assertCgiSuccess(text);
+  const values = parseParamList(text);
+  const position = {
+    pan: Number(values.pan),
+    tilt: Number(values.tilt),
+    zoom: Number(values.zoom)
+  };
+  if (
+    ['pan', 'tilt', 'zoom'].some((key) => !values[key]?.trim()) ||
+    !Object.values(position).every(Number.isFinite)
+  ) {
+    throw new Error('Invalid PTZ position response');
+  }
+  return position;
 }
 
 /* Add a privacy mask */

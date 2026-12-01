@@ -12,7 +12,8 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useChannelContext } from '../components/context/AppContext';
 import { useOnScreenMessage } from '../components/context/OnScreenMessageContext';
-import { serverGet } from './cgihelper';
+import { sendPtzMove, sendPtzZoom } from './ptzControl';
+export { sendPtzMove, sendPtzZoom } from './ptzControl';
 /* MUI */
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports';
 
@@ -36,28 +37,6 @@ const ZOOM_KEY_MAP: Record<string, number> = {
   '=': ZOOM_SPEED,
   '-': -ZOOM_SPEED,
   _: -ZOOM_SPEED
-};
-
-/**
- * Send PTZ pan/tilt command
- */
-export const sendPtzMove = (
-  pan: number,
-  tilt: number,
-  currentChannel: string
-): void => {
-  serverGet(
-    `/axis-cgi/com/ptz.cgi?camera=${currentChannel}&continuouspantiltmove=${pan},${tilt}`
-  ).catch((err) => console.error('PTZ command failed:', err));
-};
-
-/**
- * Send PTZ zoom command
- */
-export const sendPtzZoom = (speed: number, currentChannel: string): void => {
-  serverGet(
-    `/axis-cgi/com/ptz.cgi?camera=${currentChannel}&continuouszoommove=${speed}`
-  ).catch((err) => console.error('PTZ zoom command failed:', err));
 };
 
 /**
