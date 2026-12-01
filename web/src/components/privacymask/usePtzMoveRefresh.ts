@@ -95,8 +95,15 @@ export const usePtzMoveRefresh = ({
       void readPosition();
     };
 
-    const unsubscribe = subscribePtzMovement(channel, (active) => {
+    const unsubscribe = subscribePtzMovement(channel, (active, error) => {
       moving = active;
+      if (error) {
+        cancel();
+        needsRefresh = moving;
+        onMovingChange(moving);
+        onError(error.message);
+        return;
+      }
       if (moving) {
         needsRefresh = true;
         cancel();

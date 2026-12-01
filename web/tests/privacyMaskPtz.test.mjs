@@ -9,7 +9,10 @@ let testing;
 let usePtzMoveRefresh;
 let ptz;
 let PrivacyMaskCanvas;
+let usePTZControl;
+let PtzCrosshairControl;
 let React;
+let MemoryRouter;
 let nextChannel = 0;
 
 before(async () => {
@@ -25,6 +28,7 @@ before(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   testing = await import('@testing-library/react');
   React = await import('react');
+  ({ MemoryRouter } = await import('react-router-dom'));
   server = await createServer({
     configFile: false,
     plugins: [
@@ -32,12 +36,34 @@ before(async () => {
         name: 'privacy-mask-canvas-test-context',
         enforce: 'pre',
         resolveId(source, importer) {
+          const keyboard = importer?.endsWith('/usePTZControl.tsx');
+          const crosshair = importer?.endsWith('/PtzCrosshairControl.tsx');
+          if (keyboard || crosshair) {
+            if (source.endsWith('/ParametersContext'))
+              return '\0ptz-test:parameters';
+            if (source.endsWith('/AppContext')) {
+              return keyboard ? '\0ptz-test:channel' : '\0ptz-test:settings';
+            }
+          }
+          if (keyboard) {
+            if (source.endsWith('/OnScreenMessageContext'))
+              return '\0ptz-test:messages';
+          }
           if (!importer?.endsWith('/PrivacyMaskCanvas.tsx')) return null;
           if (source === './PrivacyMaskContext') return '\0ptz-test:context';
           if (source === '../context/AppContext') return '\0ptz-test:settings';
           return null;
         },
         load(id) {
+          if (id === '\0ptz-test:parameters') {
+            return 'export const useParameters = () => ({ parameters: globalThis.__ptzControlTest.parameters });';
+          }
+          if (id === '\0ptz-test:channel') {
+            return 'export const useChannelContext = () => globalThis.__ptzControlTest.channel;';
+          }
+          if (id === '\0ptz-test:messages') {
+            return 'export const useOnScreenMessage = () => ({ showMessage() {} });';
+          }
           if (id === '\0ptz-test:context') {
             return 'export const usePrivacyMaskContext = () => globalThis.__privacyCanvasTest;';
           }
@@ -56,6 +82,12 @@ before(async () => {
     '/src/components/privacymask/usePtzMoveRefresh.ts'
   ));
   ptz = await server.ssrLoadModule('/src/helpers/ptzControl.ts');
+  ({ usePTZControl } = await server.ssrLoadModule(
+    '/src/helpers/usePTZControl.tsx'
+  ));
+  ({ default: PtzCrosshairControl } = await server.ssrLoadModule(
+    '/src/components/PtzCrosshairControl.tsx'
+  ));
   ({ default: PrivacyMaskCanvas } = await server.ssrLoadModule(
     '/src/components/privacymask/PrivacyMaskCanvas.tsx'
   ));
@@ -64,6 +96,7 @@ before(async () => {
 afterEach(() => {
   testing.cleanup();
   delete globalThis.__privacyCanvasTest;
+  delete globalThis.__ptzControlTest;
 });
 after(async () => {
   await server?.close();
@@ -79,6 +112,17 @@ function deferred() {
     resolve = accept;
   });
   return { promise, resolve };
+}
+
+function renderKeyboard() {
+  return testing.renderHook(() => usePTZControl(), {
+    wrapper: ({ children }) =>
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/privacymasks'] },
+        children
+      )
+  });
 }
 
 function setup(t, position = async () => positionResponse()) {
@@ -370,6 +414,133 @@ test('does not refresh before a successful stop command reply', async (t) => {
   assert.equal(h.positionCalls().length, 0);
   assert.equal(h.onMovingChange.mock.calls.at(-1).arguments[0], true);
   h.responses.command = async () => new Response('');
+  await h.move(0);
+  await h.nextPosition();
+  assert.equal(h.refresh.mock.callCount(), 1);
+  hook.unmount();
+});
+
+test('rejects generic PTZ support when the selected channel cannot move', async (t) => {
+  const h = setup(t);
+  const group = `root.PTZ.Support.S${h.props.channel}`;
+  const parameters = {
+    'root.Properties.PTZ.PTZ': 'yes',
+    [`${group}.ContinuousPan`]: 'false',
+    [`${group}.ContinuousTilt`]: 'false',
+    [`${group}.ContinuousZoom`]: 'false',
+    'root.PTZ.Support.S99.ContinuousPan': 'true'
+  };
+  const support = ptz.getPtzCapabilities(parameters, h.props.channel);
+  assert.deepEqual(support, { pan: false, tilt: false, zoom: false });
+  globalThis.__ptzControlTest = {
+    parameters,
+    channel: { currentChannel: h.props.channel }
+  };
+  const masks = await h.render({
+    enabled: support.pan || support.tilt || support.zoom
+  });
+  const keyboard = renderKeyboard();
+  for (const key of ['ArrowRight', 'ArrowUp', '+', '-']) {
+    testing.fireEvent.keyDown(document.body, { key });
+    testing.fireEvent.keyUp(document.body, { key });
+  }
+  await testing.act(async () => {
+    keyboard.result.current.movePTZ(30, 30);
+    keyboard.result.current.zoom(6000);
+    keyboard.result.current.stopMovement();
+    keyboard.result.current.stopZoom();
+  });
+  const crosshair = testing.render(
+    React.createElement(PtzCrosshairControl, {
+      currentChannel: h.props.channel,
+      enabled: true,
+      renderInFront: true,
+      surfaceWidth: 960,
+      surfaceHeight: 540
+    })
+  );
+  assert.equal(crosshair.container.querySelector('[data-ptz-crosshair]'), null);
+  crosshair.unmount();
+  keyboard.unmount();
+  assert.equal(
+    h.fetch.mock.callCount(),
+    0,
+    'unsupported controls must send no commands, including cleanup stops'
+  );
+  assert.equal(h.onMovingChange.mock.calls.at(-1).arguments[0], false);
+  assert.equal(h.timers.size, 0);
+  masks.unmount();
+});
+
+test('preserves supported keyboard axes and zoom while ignoring unsupported directions', async (t) => {
+  const h = setup(t);
+  const group = `root.PTZ.Support.S${h.props.channel}`;
+  globalThis.__ptzControlTest = {
+    parameters: {
+      [`${group}.ContinuousPan`]: 'true',
+      [`${group}.ContinuousZoom`]: 'true'
+    },
+    channel: { currentChannel: h.props.channel }
+  };
+  const keyboard = renderKeyboard();
+  await testing.act(async () => {
+    testing.fireEvent.keyDown(document.body, { key: 'ArrowUp' });
+    testing.fireEvent.keyUp(document.body, { key: 'ArrowUp' });
+    testing.fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    testing.fireEvent.keyDown(document.body, { key: '+' });
+    testing.fireEvent.keyUp(document.body, { key: 'ArrowRight' });
+    testing.fireEvent.keyUp(document.body, { key: '+' });
+  });
+  assert.deepEqual(
+    h.fetch.mock.calls.map(
+      ({ arguments: [url] }) => new URL(url, 'http://camera').search
+    ),
+    [
+      `?camera=${h.props.channel}&continuouspantiltmove=30,0`,
+      `?camera=${h.props.channel}&continuouszoommove=6000`,
+      `?camera=${h.props.channel}&continuouspantiltmove=0,0`,
+      `?camera=${h.props.channel}&continuouszoommove=0`
+    ]
+  );
+  keyboard.unmount();
+});
+
+test('a rejected start restores outlines without querying an unsupported PTZ endpoint', async (t) => {
+  const h = setup(t);
+  t.mock.method(console, 'error', () => {});
+  const hook = await h.render();
+  h.responses.command = async () =>
+    new Response('Error:\nCamera 1 does not map to any serial port');
+  await h.move(10);
+  assert.equal(h.onMovingChange.mock.calls.at(-1).arguments[0], false);
+  assert.equal(h.onError.mock.callCount(), 1);
+  assert.equal(h.positionCalls().length, 0);
+  assert.equal(h.timers.size, 0);
+  await h.move(0);
+  assert.equal(h.onMovingChange.mock.calls.at(-1).arguments[0], false);
+  assert.equal(h.positionCalls().length, 0);
+  h.responses.command = async () => new Response('');
+  await h.move(10);
+  await h.move(0);
+  await h.nextPosition();
+  assert.equal(h.refresh.mock.callCount(), 1);
+  hook.unmount();
+});
+
+test('a late rejected start cannot cancel a newer successful movement', async (t) => {
+  const h = setup(t);
+  t.mock.method(console, 'error', () => {});
+  const hook = await h.render();
+  const oldStart = deferred();
+  h.responses.command = async () => oldStart.promise;
+  await h.move(10);
+  h.responses.command = async () => new Response('');
+  await h.move(20);
+  await testing.act(async () =>
+    oldStart.resolve(new Response('Error:\nCommand rejected'))
+  );
+  assert.equal(h.onMovingChange.mock.calls.at(-1).arguments[0], true);
+  assert.equal(h.onError.mock.callCount(), 0);
   await h.move(0);
   await h.nextPosition();
   assert.equal(h.refresh.mock.callCount(), 1);

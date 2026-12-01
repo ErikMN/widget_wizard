@@ -11,6 +11,7 @@ import { useOnScreenMessage } from '../context/OnScreenMessageContext';
 import { useParameters } from '../context/ParametersContext';
 import { useTabVisibility } from '../../helpers/hooks.jsx';
 import { capitalizeFirstLetter } from '../../helpers/utils';
+import { getPtzCapabilities } from '../../helpers/ptzControl';
 import { usePrivacyMaskContext } from './PrivacyMaskContext';
 import { usePtzMoveRefresh } from './usePtzMoveRefresh';
 import { MASK_COLORS, MaskColor } from './privacyMaskInterfaces';
@@ -61,6 +62,7 @@ const PrivacyMaskHandler: React.FC = () => {
   const { showMessage } = useOnScreenMessage();
   const { parameters, paramsInitialized } = useParameters();
   const { currentChannel } = useChannelContext();
+  const ptz = getPtzCapabilities(parameters, currentChannel);
   const { handleOpenAlert } = useAlertActionsContext();
   const reportPtzError = useCallback(
     (message: string) =>
@@ -86,9 +88,7 @@ const PrivacyMaskHandler: React.FC = () => {
 
   /* Hide mask editing during PTZ movement and reload the stopped view. */
   usePtzMoveRefresh({
-    enabled:
-      capabilities.supported &&
-      parameters?.['root.Properties.PTZ.PTZ'] === 'yes',
+    enabled: capabilities.supported && (ptz.pan || ptz.tilt || ptz.zoom),
     channel: currentChannel,
     refresh: listMasks,
     onError: reportPtzError,

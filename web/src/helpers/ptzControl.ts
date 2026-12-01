@@ -1,10 +1,25 @@
 import { serverGet } from './cgihelper';
 
 type Control = 'panTilt' | 'zoom';
-type MovementListener = (moving: boolean) => void;
+type MovementListener = (moving: boolean, error?: Error) => void;
+
+export const getPtzCapabilities = (
+  parameters: Record<string, string> | null,
+  channel: string
+) => {
+  const supports = (axis: string) =>
+    parameters?.[`root.PTZ.Support.S${channel}.Continuous${axis}`] === 'true' &&
+    parameters?.[`root.PTZ.Various.V${channel}.${axis}Enabled`] !== 'false';
+  return {
+    pan: supports('Pan'),
+    tilt: supports('Tilt'),
+    zoom: supports('Zoom')
+  };
+};
 
 interface ControlState {
   active: boolean;
+  confirmedActive: boolean;
   command: number;
 }
 
@@ -20,8 +35,8 @@ const getChannel = (channel: string): ChannelState => {
   let state = channels.get(channel);
   if (!state) {
     state = {
-      panTilt: { active: false, command: 0 },
-      zoom: { active: false, command: 0 },
+      panTilt: { active: false, confirmedActive: false, command: 0 },
+      zoom: { active: false, confirmedActive: false, command: 0 },
       listeners: new Set()
     };
     channels.set(channel, state);
@@ -29,12 +44,17 @@ const getChannel = (channel: string): ChannelState => {
   return state;
 };
 
-const setActive = (state: ChannelState, control: Control, active: boolean) => {
+const setActive = (
+  state: ChannelState,
+  control: Control,
+  active: boolean,
+  error?: Error
+) => {
   const wasMoving = state.panTilt.active || state.zoom.active;
   state[control].active = active;
   const moving = state.panTilt.active || state.zoom.active;
-  if (moving !== wasMoving) {
-    state.listeners.forEach((listener) => listener(moving));
+  if (moving !== wasMoving || error) {
+    state.listeners.forEach((listener) => listener(moving, error));
   }
 };
 
@@ -72,11 +92,25 @@ const sendCommand = (
         throw new Error(text);
       }
       /* Wait for the stop reply, and ignore it if a newer command was sent. */
-      if (!active && command === state[control].command) {
-        setActive(state, control, false);
+      if (command === state[control].command) {
+        state[control].confirmedActive = active;
+        if (!active) {
+          setActive(state, control, false);
+        }
       }
     })
-    .catch((error: unknown) => console.error('PTZ command failed:', error));
+    .catch((error: unknown) => {
+      console.error('PTZ command failed:', error);
+      if (command === state[control].command) {
+        /* A rejected start must undo optimistic hiding, not look like a stop. */
+        setActive(
+          state,
+          control,
+          active ? state[control].confirmedActive : state[control].active,
+          error instanceof Error ? error : new Error('PTZ command failed')
+        );
+      }
+    });
 };
 
 export const sendPtzMove = (

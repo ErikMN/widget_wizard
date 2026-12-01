@@ -12,7 +12,8 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useChannelContext } from '../components/context/AppContext';
 import { useOnScreenMessage } from '../components/context/OnScreenMessageContext';
-import { sendPtzMove, sendPtzZoom } from './ptzControl';
+import { useParameters } from '../components/context/ParametersContext';
+import { getPtzCapabilities, sendPtzMove, sendPtzZoom } from './ptzControl';
 export { sendPtzMove, sendPtzZoom } from './ptzControl';
 /* MUI */
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports';
@@ -50,24 +51,38 @@ export const usePTZControl = () => {
   /* Global state */
   const { currentChannel } = useChannelContext();
   const { showMessage } = useOnScreenMessage();
+  const { parameters } = useParameters();
+  const { pan, tilt, zoom } = getPtzCapabilities(parameters, currentChannel);
 
   /* Refs */
   const currentChannelRef = useRef(currentChannel);
+  const capabilitiesRef = useRef({ pan, tilt, zoom });
   const stopActivePtzRef = useRef<(() => void) | null>(null);
   const messageShownRef = useRef(false);
   const initialPathRef = useRef(location.pathname);
 
-  /* Stop active movement on the old channel before switching channels */
+  /* Stop using the old channel's capabilities before changing controls. */
   useEffect(() => {
-    if (currentChannelRef.current !== currentChannel) {
+    const previous = capabilitiesRef.current;
+    if (
+      currentChannelRef.current !== currentChannel ||
+      previous.pan !== pan ||
+      previous.tilt !== tilt ||
+      previous.zoom !== zoom
+    ) {
       stopActivePtzRef.current?.();
     }
     currentChannelRef.current = currentChannel;
-  }, [currentChannel]);
+    capabilitiesRef.current = { pan, tilt, zoom };
+  }, [currentChannel, pan, tilt, zoom]);
 
   /* Show PTZ control hint message on mount (only once and only if initially loaded at root path) */
   useEffect(() => {
-    if (!messageShownRef.current && initialPathRef.current === '/') {
+    if (
+      (pan || tilt || zoom) &&
+      !messageShownRef.current &&
+      initialPathRef.current === '/'
+    ) {
       messageShownRef.current = true;
       showMessage({
         title: 'PTZ Controls',
@@ -88,7 +103,7 @@ export const usePTZControl = () => {
         duration: 8000
       });
     }
-  }, [showMessage]);
+  }, [showMessage, pan, tilt, zoom]);
 
   /* PTZ keyboard control
    *
@@ -104,7 +119,8 @@ export const usePTZControl = () => {
 
     /* Compute combined pan/tilt vector from all active keys */
     const sendCombinedMove = () => {
-      if (!currentChannelRef.current) {
+      const support = capabilitiesRef.current;
+      if (!currentChannelRef.current || (!support.pan && !support.tilt)) {
         return;
       }
       let pan = 0;
@@ -138,6 +154,9 @@ export const usePTZControl = () => {
       /* Handle zoom keys */
       const zoomSpeed = ZOOM_KEY_MAP[event.key];
       if (zoomSpeed !== undefined) {
+        if (!capabilitiesRef.current.zoom) {
+          return;
+        }
         event.preventDefault();
         /* Only send the zoom command on the first press, not on key-repeat */
         if (!activeZoomKey) {
@@ -149,6 +168,12 @@ export const usePTZControl = () => {
       /* Handle pan/tilt keys */
       const move = PTZ_KEY_MAP[event.key];
       if (!move) {
+        return;
+      }
+      if (
+        (move[0] !== 0 && !capabilitiesRef.current.pan) ||
+        (move[1] !== 0 && !capabilitiesRef.current.tilt)
+      ) {
         return;
       }
       event.preventDefault();
@@ -224,22 +249,30 @@ export const usePTZControl = () => {
   /* Return control functions for programmatic use if needed */
   return {
     movePTZ: (pan: number, tilt: number) => {
-      if (currentChannelRef.current) {
-        sendPtzMove(pan, tilt, currentChannelRef.current);
+      const support = capabilitiesRef.current;
+      if (currentChannelRef.current && (support.pan || support.tilt)) {
+        sendPtzMove(
+          support.pan ? pan : 0,
+          support.tilt ? tilt : 0,
+          currentChannelRef.current
+        );
       }
     },
     zoom: (speed: number) => {
-      if (currentChannelRef.current) {
+      if (currentChannelRef.current && capabilitiesRef.current.zoom) {
         sendPtzZoom(speed, currentChannelRef.current);
       }
     },
     stopMovement: () => {
-      if (currentChannelRef.current) {
+      if (
+        currentChannelRef.current &&
+        (capabilitiesRef.current.pan || capabilitiesRef.current.tilt)
+      ) {
         sendPtzMove(0, 0, currentChannelRef.current);
       }
     },
     stopZoom: () => {
-      if (currentChannelRef.current) {
+      if (currentChannelRef.current && capabilitiesRef.current.zoom) {
         sendPtzZoom(0, currentChannelRef.current);
       }
     }

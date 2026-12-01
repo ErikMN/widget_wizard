@@ -52,6 +52,8 @@ or the page is closed. The camera's actual privacy masks remain visible.
 
 Moves made from the camera's official UI or another client are not tracked.
 Reopen the privacy masks page to load mask positions after an external move.
+Controls use the selected channel's movement capabilities, so a fixed camera
+does not receive unsupported PTZ commands or hide its mask editor.
 
 ## Get the latest pre-built release under [Releases](https://github.com/ErikMN/widget_wizard/releases)
 
