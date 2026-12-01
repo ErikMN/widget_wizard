@@ -12,6 +12,8 @@ import React, {
 } from 'react';
 import { sendPtzMove, sendPtzZoom } from '../helpers/usePTZControl';
 import { useAppSettingsContext } from './context/AppContext';
+import { useParameters } from './context/ParametersContext';
+import { getPtzCapabilities } from '../helpers/ptzControl';
 
 interface PtzCrosshairControlProps {
   currentChannel: string;
@@ -83,6 +85,9 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
   surfaceHeight
 }) => {
   const { appSettings } = useAppSettingsContext();
+  const { parameters } = useParameters();
+  const { pan, tilt, zoom } = getPtzCapabilities(parameters, currentChannel);
+  const panTiltSupported = pan || tilt;
   const hasChannel = currentChannel.trim() !== '';
   const halfWidth = surfaceWidth / 2;
   const halfHeight = surfaceHeight / 2;
@@ -126,7 +131,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
   /* Send pan/tilt immediately, but skip exact duplicates to avoid spam. */
   const sendPtzPanTiltNow = useCallback(
     (pan: number, tilt: number) => {
-      if (!hasChannel) {
+      if (!hasChannel || !panTiltSupported) {
         return;
       }
 
@@ -140,7 +145,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
       lastSentMoveRef.current = { pan, tilt };
       sendPtzMove(pan, tilt, currentChannel);
     },
-    [currentChannel, hasChannel]
+    [currentChannel, hasChannel, panTiltSupported]
   );
 
   /* Queue pan/tilt updates and flush at a fixed cadence.
@@ -203,7 +208,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
 
   /* Send stop command with retries for bad connections. */
   const sendStopWithRetry = useCallback(() => {
-    if (!hasChannel) {
+    if (!hasChannel || !panTiltSupported) {
       return;
     }
 
@@ -219,12 +224,12 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
         PTZ_STOP_RETRY_INTERVAL_MS
       );
     }
-  }, [currentChannel, hasChannel]);
+  }, [currentChannel, hasChannel, panTiltSupported]);
 
   /* Send zoom command, skipping duplicates to avoid spam. */
   const sendZoomNow = useCallback(
     (speed: number) => {
-      if (!hasChannel) {
+      if (!hasChannel || !zoom) {
         return;
       }
 
@@ -235,14 +240,14 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
       lastSentZoomRef.current = speed;
       sendPtzZoom(speed, currentChannel);
     },
-    [currentChannel, hasChannel]
+    [currentChannel, hasChannel, zoom]
   );
 
   /* Send zoom stop command with retries for bad connections.
    * Retries are cancelled if new zoom activity occurs (proving connection works).
    */
   const sendZoomStopWithRetry = useCallback(() => {
-    if (!hasChannel) {
+    if (!hasChannel || !zoom) {
       return;
     }
 
@@ -258,7 +263,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
         PTZ_STOP_RETRY_INTERVAL_MS
       );
     }
-  }, [currentChannel, hasChannel]);
+  }, [currentChannel, hasChannel, zoom]);
 
   /* Reset drag state and send a final stop command with retries. */
   const stopPanTilt = useCallback(() => {
@@ -297,17 +302,18 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
 
       const panDenominator = Math.max(1, halfWidth);
       const tiltDenominator = Math.max(1, halfHeight);
-      const pan = Math.round((x / panDenominator) * PTZ_MAX_SPEED);
-      const tilt = Math.round((-y / tiltDenominator) * PTZ_MAX_SPEED);
-      queuePtzPanTilt(pan, tilt);
+      queuePtzPanTilt(
+        pan ? Math.round((x / panDenominator) * PTZ_MAX_SPEED) : 0,
+        tilt ? Math.round((-y / tiltDenominator) * PTZ_MAX_SPEED) : 0
+      );
     },
-    [queuePtzPanTilt, halfWidth, halfHeight]
+    [queuePtzPanTilt, halfWidth, halfHeight, pan, tilt]
   );
 
   /* Capture pointer on press so dragging keeps control even if pointer leaves the knob. */
   const handlePtzPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!hasChannel || !enabled) {
+      if (!hasChannel || !enabled || !panTiltSupported) {
         return;
       }
 
@@ -319,7 +325,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
       e.currentTarget.setPointerCapture(e.pointerId);
       updatePtzVector(e.clientX, e.clientY);
     },
-    [enabled, hasChannel, updatePtzVector]
+    [enabled, hasChannel, panTiltSupported, updatePtzVector]
   );
 
   /* Track only the active captured pointer. */
@@ -368,7 +374,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
    */
   const handlePtzWheel = useCallback(
     (event: WheelEvent) => {
-      if (!hasChannel || !enabled) {
+      if (!hasChannel || !enabled || !zoom) {
         return;
       }
 
@@ -408,6 +414,7 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
       currentChannel,
       enabled,
       hasChannel,
+      zoom,
       clearZoomStopRetry,
       sendZoomNow,
       sendZoomStopWithRetry
@@ -497,13 +504,14 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
     clearZoomStopRetry();
 
     stopPanTilt();
-    if (hasChannel) {
+    if (hasChannel && zoom) {
       sendPtzZoom(0, currentChannel);
     }
   }, [
     enabled,
     currentChannel,
     hasChannel,
+    zoom,
     clearQueuedPtzPanTilt,
     clearStopRetry,
     clearZoomStopRetry,
@@ -533,13 +541,23 @@ const PtzCrosshairControl: React.FC<PtzCrosshairControlProps> = ({
       clearQueuedPtzPanTilt();
 
       if (hasChannel) {
-        sendPtzMove(0, 0, currentChannel);
-        sendPtzZoom(0, currentChannel);
+        if (panTiltSupported) {
+          sendPtzMove(0, 0, currentChannel);
+        }
+        if (zoom) {
+          sendPtzZoom(0, currentChannel);
+        }
       }
     };
-  }, [currentChannel, hasChannel, clearQueuedPtzPanTilt]);
+  }, [
+    currentChannel,
+    hasChannel,
+    panTiltSupported,
+    zoom,
+    clearQueuedPtzPanTilt
+  ]);
 
-  if (!enabled) {
+  if (!enabled || (!panTiltSupported && !zoom)) {
     return null;
   }
 
