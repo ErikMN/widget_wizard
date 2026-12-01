@@ -132,7 +132,9 @@ function mount(api) {
       parameters: {
         'root.Properties.PrivacyMask.PrivacyMask': 'yes',
         'root.Properties.PrivacyMask.Polygon': 'yes',
-        'root.Properties.Image.Resolution': '1920x1080'
+        'root.Properties.Image.Resolution': '1920x1080',
+        'root.Image.I0.Overlay.MaskWindows.Color': 'black',
+        'root.Image.I1.Overlay.MaskWindows.Color': 'black'
       }
     },
     api: {
@@ -263,6 +265,76 @@ for (const finishOldFirst of [false, true]) {
     assert.deepEqual(calls, [0, 1, 0]);
   });
 }
+
+test('makes no mask-related reads on view areas without their own mask settings', async (t) => {
+  const reads = {
+    apiListPrivacyMasks: t.mock.fn(async () => [mask()]),
+    apiGetSourceRotation: t.mock.fn(async () => ({
+      sourceRotation: true,
+      rotation: '0'
+    })),
+    apiGetPrivacyMaskAppearance: t.mock.fn(async () => ({
+      color: 'black',
+      mosaicScale: 5
+    })),
+    apiGetMosaicScaleRange: t.mock.fn(async () => ({ min: 5, max: 8 }))
+  };
+  const hook = mount(reads);
+  const parameters = {
+    ...globalThis.__privacyMaskTest.parameters.parameters,
+    'root.ImageSource.NbrOfSources': '1',
+    'root.Image.I0.Source': '0',
+    'root.Image.I1.Source': '0',
+    'root.Image.I2.Source': '0',
+    'root.Properties.Image.I2.Resolution': '3840x2160'
+  };
+  delete parameters['root.Image.I1.Overlay.MaskWindows.Color'];
+  globalThis.__privacyMaskTest.parameters.parameters = parameters;
+  await testing.act(async () => {
+    hook.rerender();
+    hook.result.current.setStreamSize({ width: 640, height: 360 });
+  });
+  await testing.act(async () => {
+    await hook.result.current.refresh();
+  });
+  assert.equal(hook.result.current.capabilities.supported, true);
+  assert.equal(hook.result.current.masks.length, 1);
+  const counts = Object.values(reads).map((read) => read.mock.callCount());
+
+  for (const channel of ['2', '3']) {
+    await testing.act(async () => {
+      globalThis.__privacyMaskTest.channel.currentChannel = channel;
+      hook.rerender();
+    });
+    await testing.act(async () => {
+      await hook.result.current.refresh();
+      await hook.result.current.listMasks();
+    });
+    assert.deepEqual(
+      Object.values(reads).map((read) => read.mock.callCount()),
+      counts
+    );
+    assert.equal(hook.result.current.capabilities.supported, false);
+    assert.equal(hook.result.current.frame, null);
+    assert.deepEqual(hook.result.current.masks, []);
+  }
+
+  await testing.act(async () => {
+    globalThis.__privacyMaskTest.channel.currentChannel = '1';
+    hook.rerender();
+  });
+  await testing.act(async () => {
+    await hook.result.current.refresh();
+  });
+  assert.equal(hook.result.current.capabilities.supported, true);
+  assert.equal(hook.result.current.masks.length, 1);
+  assert.deepEqual(
+    reads.apiListPrivacyMasks.mock.calls.map(
+      (call) => call.arguments[0].source
+    ),
+    [0, 0]
+  );
+});
 
 test('queued edits keep the original channel name after a pending rename', async () => {
   const rename = deferred();

@@ -35,8 +35,8 @@ const PrivacyMasksDisabled: React.FC<PrivacyMasksDisabledProps> = ({ sx }) => {
           }}
         >
           <Typography>
-            Privacy masks are not supported on this device or for the selected
-            channel.
+            Privacy mask editing is not supported on this device or for the
+            selected channel or view area.
           </Typography>
         </Alert>
       </Fade>

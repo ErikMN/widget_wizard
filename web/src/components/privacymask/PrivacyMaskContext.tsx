@@ -142,7 +142,9 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   const [mosaicScale, setMosaicScale] = useState<number>(5);
   const [mosaicRange, setMosaicRange] = useState({ min: 5, max: 8 });
 
-  /* The camera counts image sources from 0, the app counts channels from 1 */
+  /* Image settings use zero-based channel indices. View areas do not
+   * necessarily have a corresponding privacy-mask image source.
+   */
   const source = Math.max(0, (parseInt(currentChannel, 10) || 1) - 1);
   /* Pending writes keep their original channel's names and queues, but only
    * the active channel may publish its results to the editor.
@@ -179,7 +181,10 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
     () => ({
       supported:
         parameters?.['root.Properties.PrivacyMask.PrivacyMask'] === 'yes' &&
-        parameters?.['root.Properties.PrivacyMask.Polygon'] === 'yes',
+        parameters?.['root.Properties.PrivacyMask.Polygon'] === 'yes' &&
+        Object.keys(parameters).some((key) =>
+          key.startsWith(`root.Image.I${source}.Overlay.MaskWindows.`)
+        ),
       maxMasks:
         parseInt(
           parameters?.['root.Properties.PrivacyMask.MaxNbrOfPrivacyMasks'] ??
@@ -192,11 +197,14 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
           10
         ) || 10
     }),
-    [parameters]
+    [parameters, source]
   );
 
   /* The camera's full image size: its largest supported resolution */
   const frame = useMemo<MaskReferenceFrame | null>(() => {
+    if (!capabilities.supported) {
+      return null;
+    }
     const resolution =
       getMaxResolution(
         parameters?.[`root.Properties.Image.I${source}.Resolution`]
@@ -206,7 +214,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         parameters?.[`root.Image.I${source}.Appearance.Resolution`]
       );
     return resolution ? { source, ...resolution } : null;
-  }, [parameters, source]);
+  }, [parameters, source, capabilities.supported]);
 
   /* Rotation of the video being played
    *
@@ -221,7 +229,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   const rotationRequestIdRef = useRef(0);
 
   const refreshRotation = useCallback(async () => {
-    if (channelState !== activeChannelRef.current) {
+    if (!capabilities.supported || channelState !== activeChannelRef.current) {
       return;
     }
     const requestId = ++rotationRequestIdRef.current;
@@ -251,7 +259,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       /* Ignore invalid stored stream settings */
     }
     setRotation(normalizeRotation(streamRotation));
-  }, [parameters, source, channelState]);
+  }, [parameters, source, channelState, capabilities.supported]);
 
   const streamWidth = streamSize?.width ?? 0;
   const streamHeight = streamSize?.height ?? 0;

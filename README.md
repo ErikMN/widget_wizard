@@ -46,6 +46,9 @@ Mask copies receive unique names within the 64-character limit. Shape, name and
 enable/disable changes are saved in order for each mask. Responses from a previous
 channel cannot replace the selected channel's mask list.
 
+View areas without their own privacy-mask settings show an unsupported message
+and make no mask requests. Configure their masks from the main camera view.
+
 #### PTZ cameras
 
 Mask outlines, labels and editing handles hide immediately when Widget Wizard's
