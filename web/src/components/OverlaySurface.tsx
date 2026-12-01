@@ -7,6 +7,7 @@
  * - Render widget bounding boxes
  * - Render overlay bounding boxes
  * - Render PTZ crosshair control
+ * - Render privacy mask editor layer
  * - Render draw mode canvas layer
  */
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -22,6 +23,10 @@ import { WidgetBox } from './widget/WidgetBBox';
 /* Overlay bbox */
 import { useOverlayContext } from './overlay/OverlayContext';
 import { OverlayBox } from './overlay/OverlayBBox';
+
+/* Privacy mask editor */
+import PrivacyMaskCanvas from './privacymask/PrivacyMaskCanvas';
+import PrivacyMaskErrorBoundary from './privacymask/PrivacyMaskErrorBoundary';
 
 /* Draw canvas */
 import DrawCanvas from './draw/DrawCanvas';
@@ -39,6 +44,7 @@ const OverlaySurface: React.FC<OverlaySurfaceProps> = ({ dimensions }) => {
   const showOverlays =
     location.pathname.endsWith('/overlays') ||
     location.pathname.endsWith('/settings');
+  const showPrivacyMasks = location.pathname.endsWith('/privacymasks');
   const showDraw = location.pathname.endsWith('/draw');
 
   /* App context */
@@ -217,7 +223,9 @@ const OverlaySurface: React.FC<OverlaySurfaceProps> = ({ dimensions }) => {
 
   return (
     <div
-      onPointerDown={showDraw ? undefined : handlePointerDown}
+      onPointerDown={
+        showDraw || showPrivacyMasks ? undefined : handlePointerDown
+      }
       style={{
         position: 'absolute',
         top: `${surfaceDimensions.offsetY}px`,
@@ -276,19 +284,28 @@ const OverlaySurface: React.FC<OverlaySurfaceProps> = ({ dimensions }) => {
             />
           ))}
 
+      {/* Render privacy mask editor */}
+      {hasStreamDimensions && showPrivacyMasks && (
+        <PrivacyMaskErrorBoundary>
+          <PrivacyMaskCanvas dimensions={surfaceDimensions} />
+        </PrivacyMaskErrorBoundary>
+      )}
+
       {/* Render draw canvas */}
       {hasStreamDimensions && showDraw && (
         <DrawCanvas dimensions={surfaceDimensions} />
       )}
 
       {/* PTZ crosshair control */}
-      <PtzCrosshairControl
-        currentChannel={currentChannel}
-        enabled={!!appSettings.enablePtzCrosshair}
-        renderInFront={showDraw || !!appSettings.ptzCrosshairInFront}
-        surfaceWidth={surfaceDimensions.pixelWidth}
-        surfaceHeight={surfaceDimensions.pixelHeight}
-      />
+      {hasStreamDimensions && liveHasRenderArea && (
+        <PtzCrosshairControl
+          currentChannel={currentChannel}
+          enabled={!!appSettings.enablePtzCrosshair}
+          renderInFront={showDraw || !!appSettings.ptzCrosshairInFront}
+          surfaceWidth={surfaceDimensions.pixelWidth}
+          surfaceHeight={surfaceDimensions.pixelHeight}
+        />
+      )}
     </div>
   );
 };

@@ -32,12 +32,25 @@ The backend application needs to be running for this feature to be working.
 * Fine-tune widgets and overlays with the built-in JSON editor
 * Customizable bounding boxes for easy repositioning of widgets and overlays
 * Backup and restore widgets and overlays to browser local storage
+* Draw and edit polygon privacy masks directly on the video
 * Built-in video-player with support for (almost) all resolutions and formats offered by the device
 * Live PTZ controls
 * Optional WebSocket backend for real-time system metrics
 * Responsive and easy to use
 * Great for rapid prototyping of modern UI solutions
 * ACAP setup scaffolding included 🔋
+
+### Privacy masks
+
+View areas without their own privacy-mask settings cannot be edited here.
+Configure their masks from the main camera view instead.
+
+On PTZ cameras, the editor listens for camera movement events and hides mask
+outlines and handles while the camera moves, including movements started by
+other clients. It reloads mask positions after movement stops without polling
+while idle. If movement events are unavailable, outlines stay hidden until
+the connection is restored and the stopped view is refreshed. Duplicating a
+mask is disabled until its coordinates have been refreshed.
 
 ## Get the latest pre-built release under [Releases](https://github.com/ErikMN/widget_wizard/releases)
 

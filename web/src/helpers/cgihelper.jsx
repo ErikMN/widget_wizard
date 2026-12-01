@@ -26,8 +26,8 @@ export const serverPatch = (url, body) => {
   return serverFetch(url, { method: 'PATCH', body });
 };
 
-export const serverGet = (url) => {
-  return serverFetch(url, { method: 'GET' });
+export const serverGet = (url, options = {}) => {
+  return serverFetch(url, { ...options, method: 'GET' });
 };
 
 export const getCgiResponse = async (path) => {

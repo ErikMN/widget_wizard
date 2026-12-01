@@ -69,6 +69,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false
       },
+      '/vapix/': {
+        target,
+        ws: true,
+        changeOrigin: true,
+        secure: false
+      },
       '/mjpg/': {
         target,
         changeOrigin: true,
