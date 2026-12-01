@@ -40,7 +40,13 @@ The backend application needs to be running for this feature to be working.
 * Great for rapid prototyping of modern UI solutions
 * ACAP setup scaffolding included 🔋
 
-### Privacy masks on PTZ cameras
+### Privacy masks
+
+Mask copies receive unique names within the 64-character limit. Shape, name and
+enable/disable changes are saved in order for each mask. Responses from a previous
+channel cannot replace the selected channel's mask list.
+
+#### PTZ cameras
 
 Mask outlines, labels and editing handles hide immediately when Widget Wizard's
 keyboard or crosshair controls start moving or zooming the camera. After the

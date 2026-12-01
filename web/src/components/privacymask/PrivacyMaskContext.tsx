@@ -12,6 +12,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -102,6 +103,17 @@ interface PrivacyMaskContextProps {
   validateMaskName: (name: string, id?: number) => string | null;
 }
 
+interface PrivacyMaskChannelState {
+  source: number;
+  masks: PrivacyMask[];
+  reservedNames: Set<string>;
+  pendingSelectName: string | null;
+  mutationCounter: number;
+  listRequestId: number;
+  updateQueue: Map<number, Promise<unknown>>;
+  addQueue: Promise<unknown>;
+}
+
 const PrivacyMaskContext = createContext<PrivacyMaskContextProps | undefined>(
   undefined
 );
@@ -130,30 +142,25 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   const [mosaicScale, setMosaicScale] = useState<number>(5);
   const [mosaicRange, setMosaicRange] = useState({ min: 5, max: 8 });
 
-  /* Refs that keep camera requests in order
-   *
-   * mutationCounterRef: increased whenever a change is sent. A mask list that
-   *   was requested before the change finished is outdated and gets ignored,
-   *   so it cannot undo what the user just did on screen.
-   * listRequestIdRef: only the newest mask list request may update the page.
-   * updateQueueRef: the change currently being sent for each mask. Changes to
-   *   the same mask wait for each other so they reach the camera in order.
+  /* The camera counts image sources from 0, the app counts channels from 1 */
+  const source = Math.max(0, (parseInt(currentChannel, 10) || 1) - 1);
+  /* Pending writes keep their original channel's names and queues, but only
+   * the active channel may publish its results to the editor.
    */
-  const mutationCounterRef = useRef(0);
-  const listRequestIdRef = useRef(0);
-  const updateQueueRef = useRef<Map<number, Promise<unknown>>>(new Map());
-  /* Name of a newly added mask to select once it appears in the list */
-  const pendingSelectNameRef = useRef<string | null>(null);
-  /* Adding masks
-   *
-   * The camera rejects duplicate names. To keep fast repeated clicks working,
-   * adds wait for each other and pick a name that is neither in masksRef (the
-   * latest list from the camera) nor in reservedNamesRef (masks just added
-   * that have not shown up in a list yet).
-   */
-  const masksRef = useRef<PrivacyMask[]>([]);
-  const reservedNamesRef = useRef<Set<string>>(new Set());
-  const addQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const channelState = useMemo<PrivacyMaskChannelState>(
+    () => ({
+      source,
+      masks: [],
+      reservedNames: new Set(),
+      pendingSelectName: null,
+      mutationCounter: 0,
+      listRequestId: 0,
+      updateQueue: new Map(),
+      addQueue: Promise.resolve()
+    }),
+    [source]
+  );
+  const activeChannelRef = useRef(channelState);
 
   /* Only store a new size when it actually changed, to avoid re-renders */
   const setStreamSize = useCallback(
@@ -166,9 +173,6 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
     },
     []
   );
-
-  /* The camera counts image sources from 0, the app counts channels from 1 */
-  const source = Math.max(0, (parseInt(currentChannel, 10) || 1) - 1);
 
   /* The fallback limits are only used if the camera does not report them */
   const capabilities = useMemo<PrivacyMaskCapabilities>(
@@ -217,6 +221,9 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
   const rotationRequestIdRef = useRef(0);
 
   const refreshRotation = useCallback(async () => {
+    if (channelState !== activeChannelRef.current) {
+      return;
+    }
     const requestId = ++rotationRequestIdRef.current;
     /* Fall back to the parameters read at app start if the request fails */
     const info = (await apiGetSourceRotation(source)) ?? {
@@ -244,7 +251,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       /* Ignore invalid stored stream settings */
     }
     setRotation(normalizeRotation(streamRotation));
-  }, [parameters, source]);
+  }, [parameters, source, channelState]);
 
   const streamWidth = streamSize?.width ?? 0;
   const streamHeight = streamSize?.height ?? 0;
@@ -274,7 +281,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
    */
   const appearanceRequestIdRef = useRef(0);
   const loadAppearance = useCallback(async () => {
-    if (!capabilities.supported) {
+    if (!capabilities.supported || channelState !== activeChannelRef.current) {
       return;
     }
     const requestId = ++appearanceRequestIdRef.current;
@@ -292,7 +299,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
     if (range) {
       setMosaicRange(range);
     }
-  }, [capabilities.supported, source]);
+  }, [capabilities.supported, source, channelState]);
 
   const appearance = useMemo<PrivacyMaskAppearance>(
     () => ({
@@ -306,24 +313,25 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
 
   /* Select a newly added mask once it appears in the list */
   useEffect(() => {
-    const pendingName = pendingSelectNameRef.current;
+    const pendingName = channelState.pendingSelectName;
     if (!pendingName) {
       return;
     }
     const added = masks.find((mask) => mask.name === pendingName);
     if (added) {
-      pendingSelectNameRef.current = null;
+      channelState.pendingSelectName = null;
       setSelectedMaskId(added.id);
     }
-  }, [masks]);
+  }, [masks, channelState]);
 
-  /* Each channel has its own masks, so start over when the channel changes */
-  useEffect(() => {
-    masksRef.current = [];
-    reservedNamesRef.current.clear();
+  /* Invalidate the previous channel before the page starts its new reads. */
+  useLayoutEffect(() => {
+    activeChannelRef.current = channelState;
+    rotationRequestIdRef.current++;
+    appearanceRequestIdRef.current++;
     setMasks([]);
     setSelectedMaskId(null);
-  }, [source]);
+  }, [channelState]);
 
   /****************************************************************************/
   /* Actions */
@@ -334,22 +342,25 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       if (!frame || !capabilities.supported) {
         return;
       }
-      const requestId = ++listRequestIdRef.current;
-      const mutationAtStart = mutationCounterRef.current;
+      const requestId = ++channelState.listRequestId;
+      const mutationAtStart = channelState.mutationCounter;
       try {
         const list = await apiListPrivacyMasks(frame, signal);
         /* Ignore the answer if a newer list request or a change was started */
         if (
           signal?.aborted ||
-          requestId !== listRequestIdRef.current ||
-          mutationAtStart !== mutationCounterRef.current
+          requestId !== channelState.listRequestId ||
+          mutationAtStart !== channelState.mutationCounter
         ) {
           return;
         }
         log('[PrivacyMask] list:', list);
-        masksRef.current = list;
+        channelState.masks = list;
         /* Names now in the list no longer need to be reserved */
-        list.forEach((mask) => reservedNamesRef.current.delete(mask.name));
+        list.forEach((mask) => channelState.reservedNames.delete(mask.name));
+        if (channelState !== activeChannelRef.current) {
+          return;
+        }
         setMasks(list);
         setSelectedMaskId((current) =>
           current !== null && list.some((mask) => mask.id === current)
@@ -361,7 +372,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         if (signal) {
           throw err;
         }
-        if (requestId !== listRequestIdRef.current) {
+        if (requestId !== channelState.listRequestId) {
           return;
         }
         console.error('Failed to list privacy masks:', err);
@@ -371,7 +382,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         );
       }
     },
-    [frame, capabilities.supported, handleOpenAlert]
+    [frame, capabilities.supported, handleOpenAlert, channelState]
   );
 
   const refresh = useCallback(async () => {
@@ -387,7 +398,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       failMessage: string,
       successMessage?: string
     ): Promise<boolean> => {
-      mutationCounterRef.current++;
+      channelState.mutationCounter++;
       try {
         setAppLoading(true);
         await action();
@@ -401,11 +412,11 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         return false;
       } finally {
         setAppLoading(false);
-        mutationCounterRef.current++;
+        channelState.mutationCounter++;
         await listMasks();
       }
     },
-    [handleOpenAlert, listMasks, setAppLoading]
+    [channelState, handleOpenAlert, listMasks, setAppLoading]
   );
 
   /* Returns an error message, or null if the name can be used */
@@ -444,7 +455,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
     [frame, rotation, streamSize]
   );
 
-  /* Add a mask. Adds wait for each other (see "Adding masks" above). */
+  /* Adds wait for each other and reserve names until the camera lists them. */
   const addMask = useCallback(
     (
       points?: MaskPoint[],
@@ -455,9 +466,9 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
           return false;
         }
         /* Decide the name only now, when earlier adds have finished */
-        const reserved = reservedNamesRef.current;
+        const reserved = channelState.reservedNames;
         const takenNames = [
-          ...masksRef.current.map((mask) => mask.name),
+          ...channelState.masks.map((mask) => mask.name),
           ...reserved
         ];
         if (takenNames.length >= capabilities.maxMasks) {
@@ -477,18 +488,25 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         );
         if (ok) {
           playSound(newSoundUrl);
-          pendingSelectNameRef.current = maskName;
+          channelState.pendingSelectName = maskName;
         } else {
           reserved.delete(maskName);
         }
         return ok;
       };
       /* Run after the previous add, even if that one failed */
-      const next = addQueueRef.current.catch(() => undefined).then(task);
-      addQueueRef.current = next;
+      const next = channelState.addQueue.catch(() => undefined).then(task);
+      channelState.addQueue = next;
       return next;
     },
-    [frame, visibleBounds, capabilities.maxMasks, handleOpenAlert, runMutation]
+    [
+      frame,
+      visibleBounds,
+      capabilities.maxMasks,
+      handleOpenAlert,
+      runMutation,
+      channelState
+    ]
   );
 
   /* Add a copy of a mask, slightly moved so both are visible */
@@ -501,11 +519,14 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       return addMask(
         translatePolygon(mask.points, offset, offset, visibleBounds),
         (takenNames) => {
-          let name = `${mask.name} copy`.slice(0, MAX_MASK_NAME_LENGTH);
-          for (let i = 2; takenNames.includes(name); i++) {
-            name = `${mask.name} copy ${i}`.slice(0, MAX_MASK_NAME_LENGTH);
+          for (let i = 1; ; i++) {
+            const suffix = i === 1 ? ' copy' : ` copy ${i}`;
+            const name =
+              mask.name.slice(0, MAX_MASK_NAME_LENGTH - suffix.length) + suffix;
+            if (!takenNames.includes(name)) {
+              return name;
+            }
           }
-          return name;
         }
       );
     },
@@ -517,17 +538,17 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
    */
   const enqueueForMask = useCallback(
     (id: number, task: () => Promise<boolean>): Promise<boolean> => {
-      const previous = updateQueueRef.current.get(id) ?? Promise.resolve();
+      const previous = channelState.updateQueue.get(id) ?? Promise.resolve();
       const next = previous.catch(() => undefined).then(task);
-      updateQueueRef.current.set(id, next);
+      channelState.updateQueue.set(id, next);
       next.finally(() => {
-        if (updateQueueRef.current.get(id) === next) {
-          updateQueueRef.current.delete(id);
+        if (channelState.updateQueue.get(id) === next) {
+          channelState.updateQueue.delete(id);
         }
       });
       return next;
     },
-    []
+    [channelState]
   );
 
   /* The camera identifies masks by name, and a rename may have finished
@@ -535,8 +556,8 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
    */
   const currentMaskName = useCallback(
     (id: number, fallback: string): string =>
-      masksRef.current.find((m) => m.id === id)?.name ?? fallback,
-    []
+      channelState.masks.find((m) => m.id === id)?.name ?? fallback,
+    [channelState]
   );
 
   /* Change the shape or position of a mask */
@@ -608,11 +629,13 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       });
       if (ok) {
         playSound(trashSoundUrl);
-        setSelectedMaskId((current) => (current === id ? null : current));
+        if (channelState === activeChannelRef.current) {
+          setSelectedMaskId((current) => (current === id ? null : current));
+        }
       }
       return ok;
     },
-    [masks, runMutation, enqueueForMask, currentMaskName]
+    [masks, runMutation, enqueueForMask, currentMaskName, channelState]
   );
 
   /* Remove all masks one by one (the camera has no "remove all" request) */
@@ -632,9 +655,11 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
     );
     if (ok) {
       playSound(trashSoundUrl);
-      setSelectedMaskId(null);
+      if (channelState === activeChannelRef.current) {
+        setSelectedMaskId(null);
+      }
     }
-  }, [masks, runMutation]);
+  }, [masks, runMutation, channelState]);
 
   /* Rename a mask. Waits for earlier changes to the same mask. */
   const renameMask = useCallback(
@@ -651,14 +676,14 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       }
       return enqueueForMask(id, () =>
         runMutation(
-          () => apiRenamePrivacyMask(source, id, trimmed),
+          () => apiRenamePrivacyMask(channelState.source, id, trimmed),
           'Failed to rename privacy mask'
         )
       );
     },
     [
       masks,
-      source,
+      channelState,
       validateMaskName,
       handleOpenAlert,
       runMutation,
@@ -673,12 +698,14 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       setMasks((current) =>
         current.map((m) => (m.id === id ? { ...m, enabled } : m))
       );
-      return runMutation(
-        () => apiSetPrivacyMaskEnabled(source, id, enabled),
-        `Failed to ${enabled ? 'enable' : 'disable'} privacy mask`
+      return enqueueForMask(id, () =>
+        runMutation(
+          () => apiSetPrivacyMaskEnabled(channelState.source, id, enabled),
+          `Failed to ${enabled ? 'enable' : 'disable'} privacy mask`
+        )
       );
     },
-    [source, runMutation]
+    [channelState, runMutation, enqueueForMask]
   );
 
   /* Change the color or mosaic size, which applies to all masks */
@@ -687,10 +714,16 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
       try {
         setAppLoading(true);
         await apiSetPrivacyMaskAppearance(source, values);
-        if (values.color !== undefined) {
+        if (
+          channelState === activeChannelRef.current &&
+          values.color !== undefined
+        ) {
           setColor(values.color);
         }
-        if (values.mosaicScale !== undefined) {
+        if (
+          channelState === activeChannelRef.current &&
+          values.mosaicScale !== undefined
+        ) {
           setMosaicScale(values.mosaicScale);
         }
         return true;
@@ -705,7 +738,7 @@ export const PrivacyMaskProvider: React.FC<{ children: ReactNode }> = ({
         setAppLoading(false);
       }
     },
-    [source, handleOpenAlert, setAppLoading]
+    [source, handleOpenAlert, setAppLoading, channelState]
   );
 
   const value = useMemo(
