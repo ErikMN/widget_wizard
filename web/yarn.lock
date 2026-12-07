@@ -909,7 +909,7 @@
   dependencies:
     "@babel/runtime" "^7.29.7 || ^8.0.5"
 
-"@mui/utils@^9.5.0", "@mui/utils@^9.6.0":
+"@mui/utils@^9.6.0":
   version "9.6.0"
   resolved "https://registry.yarnpkg.com/@mui/utils/-/utils-9.6.0.tgz#5b94515452077237f8713685416bacc5c2535917"
   integrity sha512-npPzDfUoo6f5BweKMmyXgMHJs1JZKn+GhUSJhpolMAlQpjRc8yk+eJbHW2ZRfWEml1kt2ZjDJSoC0TGU3l12yw==
@@ -921,10 +921,10 @@
     prop-types "^15.8.1"
     react-is "^19.3.0"
 
-"@mui/x-charts-vendor@9.18.1":
-  version "9.18.1"
-  resolved "https://registry.yarnpkg.com/@mui/x-charts-vendor/-/x-charts-vendor-9.18.1.tgz#f38c35d2ae83d0f4d0852b35afba20e3c2f2734e"
-  integrity sha512-R2aTrtGK1gTiJn7IffoB1+u0CQTwJ/ZWVk6PfSrevel/fE7lMUrb8AnqLnkOmioUoiPIdqPhMlUgZ76ctSJ+xw==
+"@mui/x-charts-vendor@9.19.0":
+  version "9.19.0"
+  resolved "https://registry.yarnpkg.com/@mui/x-charts-vendor/-/x-charts-vendor-9.19.0.tgz#6b4e73407564b2565d0d1dd142172464dcb1b427"
+  integrity sha512-xS/209r2bfNjuyKj6Q5ZpDVqeukpHV1/Eebx1aTo4u8gQE5RNgel0jELXhvXer44JUrhgXEO9U03TEvnoJBoOw==
   dependencies:
     "@babel/runtime" "^7.29.7 || ^8.0.0"
     "@types/d3-array" "^3.2.2"
@@ -952,38 +952,38 @@
     flatqueue "^3.1.0"
     internmap "^2.0.3"
 
-"@mui/x-charts@^9.18.1":
-  version "9.18.1"
-  resolved "https://registry.yarnpkg.com/@mui/x-charts/-/x-charts-9.18.1.tgz#55b83173e2f1747459ce0631feb544fbeef14ed6"
-  integrity sha512-mu7Gi9ZaWq/0Cv+297EAQWIlLbIeLOGS3CZJk7UIRLeBtdvfN/OP+wBN9dbSmqVq4opawKmKlEivUm6mh7dXrA==
+"@mui/x-charts@^9.19.0":
+  version "9.19.0"
+  resolved "https://registry.yarnpkg.com/@mui/x-charts/-/x-charts-9.19.0.tgz#2a21c6220d24affdf987fd7c0e4a2482d6b1ac62"
+  integrity sha512-G9taGH+jt1quk/+Mvq3o4jfDBgpv5e6yFPgJEu+Uque60uTwD3D29yRJJ3DetaLM17ySB7GwmxJR2F11mM4RbQ==
   dependencies:
     "@babel/runtime" "^7.29.7 || ^8.0.0"
     "@base-ui/utils" "^0.5.0"
-    "@mui/utils" "^9.5.0"
-    "@mui/x-charts-vendor" "9.18.1"
-    "@mui/x-internal-gestures" "9.17.0"
-    "@mui/x-internals" "9.18.0"
+    "@mui/utils" "^9.6.0"
+    "@mui/x-charts-vendor" "9.19.0"
+    "@mui/x-internal-gestures" "9.19.0"
+    "@mui/x-internals" "9.19.0"
     bezier-easing "^3.2.0"
     clsx "^2.1.1"
     prop-types "^15.8.1"
     use-sync-external-store "^1.7.0"
 
-"@mui/x-internal-gestures@9.17.0":
-  version "9.17.0"
-  resolved "https://registry.yarnpkg.com/@mui/x-internal-gestures/-/x-internal-gestures-9.17.0.tgz#bd48d9320f34a8a54a012bd3e9ac40e5e20c00b6"
-  integrity sha512-P5SOwzeAeQ6RB0Sgfdz0tZoCCEFwnr8z1/G93E//nwDrSz6+z/uhyEAwn7hCUx8fPSZ1nRCyPfJCFQVzip9RoQ==
+"@mui/x-internal-gestures@9.19.0":
+  version "9.19.0"
+  resolved "https://registry.yarnpkg.com/@mui/x-internal-gestures/-/x-internal-gestures-9.19.0.tgz#a20138f5f3d3733e0c218bc1912839ad2642c248"
+  integrity sha512-8dD/TrJZxRuM/Dty55q6/ByqA85wstHjBIi4aVub8Mn0m6ypCbCrqtLrYtVQlXpjxPIWe4uiGz9l4WLcOiHS3w==
   dependencies:
     "@babel/runtime" "^7.29.7 || ^8.0.0"
     "@base-ui/utils" "^0.5.0"
 
-"@mui/x-internals@9.18.0":
-  version "9.18.0"
-  resolved "https://registry.yarnpkg.com/@mui/x-internals/-/x-internals-9.18.0.tgz#4a5da56dc25309b3ab79b6988a74cebaf100d343"
-  integrity sha512-6gdqj9FjwmnIeqxX63ZL0eGIiLVNxusn4x6GCVQNZ7Unor3DepzRea4cKh8g0NPuUbeXV7yqTzv5sOcwkkAoCQ==
+"@mui/x-internals@9.19.0":
+  version "9.19.0"
+  resolved "https://registry.yarnpkg.com/@mui/x-internals/-/x-internals-9.19.0.tgz#b11fb2ff51e3983c27b1d8421fa29154cae6c062"
+  integrity sha512-iIRubpLLjB10X7pYcNmDi9OPHgZklLU0JPE0q7WfXSKP7NaAv1lo1lFjLVVGkSzXOa53wr4fMrMkVoQXeWK30Q==
   dependencies:
     "@babel/runtime" "^7.29.7 || ^8.0.0"
     "@base-ui/utils" "^0.5.0"
-    "@mui/utils" "^9.5.0"
+    "@mui/utils" "^9.6.0"
 
 "@nodelib/fs.scandir@2.1.5":
   version "2.1.5"
