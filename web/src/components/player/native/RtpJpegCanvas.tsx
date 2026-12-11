@@ -43,6 +43,8 @@ export const RtpJpegCanvas = forwardRef<HTMLCanvasElement, RtpJpegCanvasProps>(
     return (
       <canvas
         ref={canvasRef}
+        width={0}
+        height={0}
         style={{ maxHeight: '100%', objectFit: 'contain', width: '100%' }}
       />
     );

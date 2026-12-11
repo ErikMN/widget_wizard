@@ -326,6 +326,8 @@ test('selects native RTP JPEG and owns one session per playback request', () => 
   const first = globalThis.__jpegPlayback;
   assert.equal(first.canvas, current.ref.current);
   assert.equal(first.canvas.tagName, 'CANVAS');
+  assert.equal(first.canvas.width, 0);
+  assert.equal(first.canvas.height, 0);
   assert.equal(first.offset, 5);
   assert.equal(first.urls.websocketUrl, 'wss://camera/rtsp-over-websocket');
   assert.equal(

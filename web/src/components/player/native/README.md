@@ -318,8 +318,6 @@ or device compatibility by themselves.
 The archived [Axis v13.3.3 source](https://github.com/AxisCommunications/media-stream-library-js/tree/v13.3.3)
 is the comparison baseline.
 The native player no longer uses its playback adapter.
-The two upstream npm packages remain declared until dependency removal
-and lockfile regeneration are verified.
 The panel styling is adapted from
 [media-stream-player v13.3.3](https://github.com/AxisCommunications/media-stream-library-js/blob/v13.3.3/player/src/Stats.tsx).
 The statistics icon comes from the existing `@mui/icons-material` dependency.
